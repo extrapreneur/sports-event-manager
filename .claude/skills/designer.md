@@ -61,7 +61,7 @@ removed → danger
 
 TYPOGRAPHY:
 
-- Headings use `font-display` (Manrope, via `src/fonts/manrope`)
+- Headings use `font-display` (Manrope, via `src/fonts/manrope.ts`)
 - Body/UI text keeps the default system stack (`font-sans`)
 - Weights: 400 body, 500 labels/subtitles, 600 headings and nav items
 - Do not add further custom fonts

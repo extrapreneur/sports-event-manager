@@ -221,7 +221,7 @@ Keep a copy of each in 1Password ("Viadal Event Manager", Work account). Losing 
 ## CI/CD workflows
 
 - `.github/workflows/deploy-dev.yml` — auto-deploys on push to `main`
-- `.github/workflows/deploy-prod.yml` — manual trigger (`workflow_dispatch`) or git tag `v*`. Uses `environment: production` with required reviewer (Frida) for approval gate.
+- `.github/workflows/deploy-prod.yml` — manual trigger (`workflow_dispatch`) on main. Uses `environment: production`: required reviewers fridisbredis and eduardoOlguin (one approval is enough), deployment branches limited to `main` (N75), so the workflow's `v*` tag trigger no longer gets past the environment.
 
 **Types gate:** both deploy workflows apply migrations, regenerate `src/types/database.ts` and fail if it differs from the committed file (`scripts/check-db-types-current.sh`). Dev regenerates from dev (`npm run db:types`), prod from prod (`npm run db:types:prod`), so each compares against the database it just migrated (B26). A prod run that waited for approval while `main` moved on deploys the commit it was started on; it now warns ("Deploying an older commit than main") before touching prod, and passes the gate as long as that commit matches prod's schema.
 
@@ -310,9 +310,10 @@ az monitor log-analytics query \
 ### Manual prod deploy
 
 ```bash
-# Tag-based
-git tag v0.1.0 && git push --tags
-
-# Or via UI: Actions → Deploy to prod → Run workflow → main
-# Then approve in Environment → production
+# Via UI: Actions → Deploy to prod → Run workflow → main
+# Then approve in Environment → production (fridisbredis or eduardoOlguin)
+#
+# Tag pushes (v*) still trigger the workflow but are rejected: since N75
+# 'production' only accepts the branch main. Add a 'v*' tag policy on the
+# environment if tag deploys are ever wanted again.
 ```

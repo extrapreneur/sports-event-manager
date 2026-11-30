@@ -23,9 +23,9 @@ Error:
 
 Checklist:
 
-- OTP sent but no session created → check @supabase/ssr middleware config, cookies being set
+- OTP sent but no session created → check the cookie handling in src/proxy.ts (Next 16's name for middleware), cookies being set
 - Session lost after reload → verify src/proxy.ts runs on protected routes and calls supabase.auth.getUser()
-- Wrong redirect after login → check user_roles row exists + resolvePostLoginRedirect() in src/lib/auth/tenant.ts (system_admin → /admin, participant → /[slug]/participant)
+- Wrong redirect after login → check user_roles row exists + resolvePostLoginRedirect() in src/lib/auth/tenant.ts (system_admin → /admin, tenant_admin → /[slug]/admin, official → /[slug]/events, participant → /[slug]/participant)
 - getSession() used instead of getUser() → always use getUser() for auth checks
 - "Invalid login credentials" → OTP expired (60s) or already used
 - Twilio sending but Supabase rejecting → OTP type must be 'sms', not 'phone_change'

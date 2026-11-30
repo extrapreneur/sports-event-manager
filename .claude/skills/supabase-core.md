@@ -51,7 +51,7 @@ STORAGE:
 - Public URL: supabase.storage.from(bucket).getPublicUrl(path)
 - Delete: supabase.storage.from(bucket).remove([path])
 - Use the session client for storage ops so RLS policies apply
-- Reference usage: src/app/(tenant)/[tenantSlug]/admin/event/actions.ts (logos),
+- Reference usage: src/app/(tenant)/[tenantSlug]/admin/events/[eventId]/event/actions.ts (logos),
   src/lib/actions/avatar.ts (avatars)
 
 TYPES:
