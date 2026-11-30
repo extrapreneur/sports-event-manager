@@ -239,6 +239,44 @@ Keep a copy of each in 1Password ("Viadal Event Manager", Work account). Losing 
 - When a secret seems "stuck wrong," hardcode the value in workflow.yml temporarily to isolate — the secret will either be the bug or eliminated as variable
 - Browser DevTools is source of truth for what `NEXT_PUBLIC_*` values got baked in — search the loaded JS bundle
 
+### Service principal client secrets expire (N75)
+
+All three app registrations log in with a client secret, not OIDC. When a secret expires, the
+workflow that uses it fails at `azure/login` (or the health card goes to "unknown"). Nothing warns
+you before that. Read from Entra ID on 2026-11-30:
+
+| App registration                           | App ID                                 | Used by                                                                    | Secret expires |
+| ------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------------- | -------------- |
+| `github-actions-sports-event-manager`      | `ca739631-6efc-4ee2-ab30-d7a4365dc58e` | `AZURE_CREDENTIALS` → deploy-dev                                           | 2027-06-22     |
+| `github-actions-sports-event-manager-prod` | `60aa21e7-21f3-49a9-9da0-c39f5d4253ec` | `PROD_AZURE_CREDENTIALS` → deploy-prod                                     | 2027-06-23     |
+| `health-reader-sports-event-manager`       | `298885f2-faff-4fba-bf3a-5a61a187cd6d` | `AZURE_HEALTH_CLIENT_SECRET` → runtime env in both apps (health dashboard) | 2027-10-13     |
+
+Check the current dates (the display-name filter is a prefix match, so the first command also
+lists the prod app):
+
+```bash
+az ad app list --display-name github-actions-sports-event-manager \
+  --query "[].{name:displayName, appId:appId, end:passwordCredentials[].endDateTime}" -o table
+az ad app list --display-name health-reader-sports-event-manager \
+  --query "[].{appId:appId, end:passwordCredentials[].endDateTime}" -o table
+```
+
+**Rotate** a month before expiry. Add the new secret before removing the old one, so a deploy that
+runs in between still works:
+
+1. Add a new secret next to the old one (`--append` keeps the old one valid):
+   `az ad app credential reset --id <appId> --append --display-name rbac --years 1 --query password -o tsv`
+2. Update the GitHub secret. Deploy SPs take the JSON that `azure/login@v2` expects:
+   `{"clientId":"<appId>","clientSecret":"<new>","subscriptionId":"<sub>","tenantId":"<tenant>"}`.
+   Pipe it in with `gh secret set AZURE_CREDENTIALS` (or `PROD_AZURE_CREDENTIALS`) so the value
+   never ends up in shell history. For the health reader, set only `AZURE_HEALTH_CLIENT_SECRET`.
+   Save the new value in 1Password ("Viadal Event Manager").
+3. Check that it works: run deploy-dev, then deploy-prod (Run workflow on main). The health-reader
+   secret is runtime env, so it only takes effect after a deploy, in both environments.
+4. Remove the old secret: find its `keyId` with `az ad app credential list --id <appId>`, then
+   `az ad app credential delete --id <appId> --key-id <keyId>`.
+5. Update the dates in the table above.
+
 ---
 
 ## Quick reference commands
