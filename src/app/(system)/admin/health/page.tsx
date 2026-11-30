@@ -246,7 +246,7 @@ export default async function SystemHealthPage() {
           links={[
             {
               label: t('health.githubActions.deployRuns'),
-              href: 'https://github.com/fridisbredis/sports-event-manager/actions',
+              href: 'https://github.com/extrapreneur/sports-event-manager/actions',
             },
           ]}
         />

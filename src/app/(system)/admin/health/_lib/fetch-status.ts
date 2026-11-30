@@ -239,7 +239,7 @@ export interface GitHubActionsStatus {
 // var the way SENTRY_API_TOKEN already is and send it as a Bearer header
 // here. Nothing else in this function changes, which is why the token is
 // read optionally rather than being required up front.
-const GITHUB_REPO = 'fridisbredis/sports-event-manager'
+const GITHUB_REPO = 'extrapreneur/sports-event-manager'
 const DEPLOY_WORKFLOWS = ['deploy-dev.yml', 'deploy-prod.yml'] as const
 
 // Which conclusions count as "the deploy is broken". Exported because the
