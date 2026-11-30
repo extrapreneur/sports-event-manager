@@ -17,7 +17,7 @@ Multi-tenant sports event web platform. Each tenant is a sports organization or 
 - **Deadline:** Viadal 2026
 - As of 2026-10, Frida works on this codebase **solo** again. Treat every branch, PR and task as Frida's own unless proven otherwise.
 
-**Repo:** github.com/fridisbredis/sports-event-manager
+**Repo:** github.com/extrapreneur/sports-event-manager
 
 ---
 

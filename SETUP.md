@@ -32,7 +32,7 @@ Local development runs against a local Supabase stack, not the dev cloud project
 No real SMS is sent: seeded test numbers log in with a fixed code.
 
 ```bash
-git clone https://github.com/fridisbredis/sports-event-manager
+git clone https://github.com/extrapreneur/sports-event-manager
 cd sports-event-manager
 npm install
 

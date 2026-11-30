@@ -22,7 +22,7 @@ import { RestorePreviewsCard, type PreviewRow } from './_components/restore-prev
 // a tenant back is step 3 and is not built; the note points at the manual path.
 
 const PREVIEW_WORKFLOW =
-  'https://github.com/fridisbredis/sports-event-manager/actions/workflows/restore-tenant-diff.yml'
+  'https://github.com/extrapreneur/sports-event-manager/actions/workflows/restore-tenant-diff.yml'
 
 const OP = 'GET /admin/backups'
 
@@ -131,11 +131,11 @@ export default async function SystemBackupsPage() {
           links={[
             {
               label: t('backups.runbook'),
-              href: 'https://github.com/fridisbredis/sports-event-manager/blob/main/docs/ops/backup-and-restore.md',
+              href: 'https://github.com/extrapreneur/sports-event-manager/blob/main/docs/ops/backup-and-restore.md',
             },
             {
               label: t('backups.workflowRuns'),
-              href: 'https://github.com/fridisbredis/sports-event-manager/actions/workflows/weekly-db-backup.yml',
+              href: 'https://github.com/extrapreneur/sports-event-manager/actions/workflows/weekly-db-backup.yml',
             },
           ]}
         />
