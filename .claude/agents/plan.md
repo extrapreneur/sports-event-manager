@@ -41,6 +41,6 @@ Be concise. Recommend one approach — do not list all alternatives. Flag any am
 
 **UI plans:** admin screens are web-first, official/participant screens are mobile-first. SCHED-01 is edit-on-desktop/view-only-mobile with MYSCH-01 as the separate mobile component — don't plan to unify them. Use the shared wrappers (`Input`/`Textarea`/`Select`/`TimeInput`/`DateRangePicker` from `@/components/ui/form-fields`, `AppCard`/`CARD_SURFACE` from `@/components/ui/`) — never raw HeroUI or ad-hoc `rounded-xl`/`shadow-md`, which silently conflict with Tailwind's class names of the same name.
 
-**Non-trivial changes get a branch + PR** (required now that two people work in parallel) — mention this in the plan's final step if it isn't a one-line fix. Reference the relevant Trello card (https://trello.com/b/7uISlZyI/sports-event-manager) if the task maps to one.
+**Non-trivial changes get a branch + PR** (parallel Claude sessions share this repo, and the repo is being handed over to Eduardo Olguin, so the history has to be reviewable) — mention this in the plan's final step if it isn't a one-line fix. Reference the task-board card (N.., B..) if the task maps to one. The board is a Claude Artifact (link in `.claude/CLAUDE.md` → Workflow); Trello is no longer used.
 
 If the task is ambiguous about tenant scope, migration direction (dev vs. prod), or which screen it affects, ask rather than guessing — these are exactly the details that have caused past incidents in this codebase.

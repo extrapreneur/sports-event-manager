@@ -16,6 +16,7 @@ Multi-tenant sports event web platform. Each tenant is a sports organization or 
 - **Peter Thorn** — project manager / customer
 - **Deadline:** Viadal 2026
 - As of 2026-10, Frida works on this codebase **solo** again. Treat every branch, PR and task as Frida's own unless proven otherwise.
+- **Eduardo Olguin** (GitHub `eduardoOlguin`) is taking over the repo (N75). He is a repo admin and a required reviewer on the `production` environment. Not a past colleague to clean up after.
 
 **Repo:** github.com/extrapreneur/sports-event-manager
 
@@ -62,7 +63,7 @@ tools (editing, multi-step reasoning) alongside research.
 
 Peter has delivered a complete v1 specification in `docs/`. These are the source of truth — CLAUDE.md only summarizes.
 
-- `docs/scope/`, `docs/flows/`, `docs/ia/screen-map.md` — scope, per-use-case flows, screen map
+- `docs/Viadal Event Planner - Scope & Context v0.7.pdf` (latest scope; older versions sit next to it), `docs/flows/`, `docs/ia/screen-map.md` — scope, per-use-case flows, screen map
 - `docs/screens/screen-documentation.md` — developer-ready screen specs (IDs, blocks, states)
 - `docs/c4/` — architecture diagrams
 - `docs/wireframes/` — lo-fi grayscale wireframes. Layout-and-content reference only, NOT a visual design spec — don't recreate the grayscale look in the real app.
@@ -167,7 +168,7 @@ A grep cannot enforce this — the same word is right on one surface and wrong o
 - **Task tracking:** a shared Claude Artifact, maintained together with Peter, is the source of truth for what's in flight and what's done. It replaces the old Trello board — don't treat Trello as current. Board: https://claude.ai/artifact/2eBcTpeqoyiSx54gCxxR2h?sk=mx9-SNZZ9SsO--FyESohvQ Reference the task in branch names/commits where it clarifies scope, the way screen IDs (EVT-01, SEC-09, etc.) already are.
 - Branch + PR for non-trivial changes (traceability and reviewable history; Frida also runs parallel Claude sessions in the same repo, so branches keep those from colliding)
 - Commit messages: imperative mood, scope first if applicable ("auth: add requireTenantAdmin helper")
-- Push tags (`v*`) only when intentionally cutting a release for prod
+- Prod deploys go through Actions → Deploy to prod → Run workflow on main, approved by Frida or Eduardo. `v*` tags no longer deploy: the `production` environment only accepts main (N75).
 
 ---
 
