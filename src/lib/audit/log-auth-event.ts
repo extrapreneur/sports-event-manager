@@ -43,7 +43,7 @@ export async function logAuthEvent(input: LogAuthEventInput): Promise<void> {
       actor_user_id: input.actorUserId ?? null,
       tenant_id: input.tenantId ?? null,
       error_code: input.errorCode ?? null,
-      detail: (input.detail ?? {}) as Json,
+      detail: (input.detail ?? {}) as NonNullable<Json>,
     })
 
     if (error) {
