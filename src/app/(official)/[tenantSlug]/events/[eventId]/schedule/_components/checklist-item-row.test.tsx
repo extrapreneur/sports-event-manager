@@ -190,7 +190,11 @@ describe('ChecklistItemRow failure handling', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save. Try again.')
     // The box follows the server, never the click: a refused write must not
-    // leave it looking ticked.
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    // leave it looking ticked. waitFor, not a direct assert: setError runs
+    // after an await inside the transition, so the alert renders a tick
+    // before useOptimistic reverts the box when the transition settles. A
+    // slow CI runner can land the assert in that gap.
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked())
+    expect(screen.getByRole('checkbox')).not.toHaveAttribute('aria-busy')
   })
 })

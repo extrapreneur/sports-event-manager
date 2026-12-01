@@ -32,9 +32,9 @@ export async function logAuditEvent(input: LogAuditEventInput): Promise<void> {
       target_type: input.targetType,
       target_id: input.targetId ?? null,
       // detail is a plain JSON-safe object at every call site; the DB
-      // column type is generic jsonb (Json), which Record<string, unknown>
-      // isn't structurally assignable to.
-      detail: (input.detail ?? {}) as Json,
+      // column is jsonb NOT NULL (NonNullable<Json>), which
+      // Record<string, unknown> isn't structurally assignable to.
+      detail: (input.detail ?? {}) as NonNullable<Json>,
     })
 
     if (error) {
