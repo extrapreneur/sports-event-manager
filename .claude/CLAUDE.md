@@ -194,7 +194,7 @@ rather than this file.
 
 ## Where to find more context
 
-- `DEVELOPMENT.md` — Frida's personal cheat sheet with debug recipes
+- `DEVELOPMENT.md` — day-to-day commands and debug recipes
 - `PRE_PROD_CHECKLIST.md` — living checklist of what must be done before real users
 - `supabase/migrations/` — actual schema source of truth
 - `Docs/` — scope PDFs from Peter, ADRs, code-review standards
