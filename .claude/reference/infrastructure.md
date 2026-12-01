@@ -35,21 +35,19 @@ always confirm you're pointed at the right account and vault before running an
 
 ## Perf environment (PERF-01 load testing)
 
-**Supabase project deleted 2026-12-01** (N75 handover). It was the disposable
-PERF-01 project `jsusfleoufnjfrgsshmi` (eu-north-1, ~10 USD/month), holding
-only seeded volume data. It could not be paused, because the organization is on
-a paid plan. `scripts/perf-env.ts` now has an empty allowlist, so the perf
-scripts only run against a local stack.
+**Deleted 2026-12-01** (N75 handover): both the disposable PERF-01 Supabase
+project `jsusfleoufnjfrgsshmi` (eu-north-1, ~10 USD/month, seeded volume data
+only) and the Container App `sports-event-manager-perf` in
+`sports-event-manager-dev-rg`. The Supabase project could not be paused,
+because the organization is on a paid plan. `scripts/perf-env.ts` now has an
+empty allowlist, so the perf scripts only run against a local stack.
 
-- Container App `sports-event-manager-perf` in `sports-event-manager-dev-rg`
-  (shared `kanban-env`) **still exists**, scaled to `minReplicas 0`, so it costs
-  nothing idle. Delete it with
-  `az containerapp delete -n sports-event-manager-perf -g sports-event-manager-dev-rg`.
-- To measure again: create a new disposable Supabase project, add its exact ref
-  to `ALLOWED_HOSTED_REFS` in `scripts/perf-env.ts` (never dev or prod), put
-  its config in `.env.perf`, and seed it with `npm run seed:perf`. Raise
-  `sign_in_sign_ups` (the harness signs in 90 users at once) and match prod's
-  CPU/memory (0.5 vCPU, 1 GiB) on the Container App.
+To measure again: create a new disposable Supabase project, add its exact ref to
+`ALLOWED_HOSTED_REFS` in `scripts/perf-env.ts` (never dev or prod), put its
+config in `.env.perf`, and seed it with `npm run seed:perf`. Raise
+`sign_in_sign_ups` (the harness signs in 90 users at once). Deploy a Container
+App on `kanban-env` with prod's CPU/memory (0.5 vCPU, 1 GiB) and the same
+replica count as prod.
 
 ## Prod environment
 
