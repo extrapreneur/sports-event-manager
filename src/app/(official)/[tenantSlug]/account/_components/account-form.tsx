@@ -49,8 +49,9 @@ interface AccountFormProps {
    */
   otherOrganisations?: OwnTenantLink[]
   /**
-   * N31: VAPID public key. Only the official account page passes it, since
-   * announcements go to officials; absent, the push row is not rendered.
+   * N31: VAPID public key. Both account pages pass it (official and admin):
+   * announcements go to everyone on the roster, and both pages require an
+   * officials row. Absent, the push row is not rendered.
    */
   vapidPublicKey?: string | null
   /** N37: the user's own ICE contact, or null when none is stored. */
