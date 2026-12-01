@@ -35,31 +35,21 @@ always confirm you're pointed at the right account and vault before running an
 
 ## Perf environment (PERF-01 load testing)
 
-Created 2026-09-01 for the PERF-01 load run. **Disposable** — holds only seeded
-volume data, no real phone numbers, nothing anyone else depends on.
+**Supabase project deleted 2026-12-01** (N75 handover). It was the disposable
+PERF-01 project `jsusfleoufnjfrgsshmi` (eu-north-1, ~10 USD/month), holding
+only seeded volume data. It could not be paused, because the organization is on
+a paid plan. `scripts/perf-env.ts` now has an empty allowlist, so the perf
+scripts only run against a local stack.
 
-- Supabase project ref: `jsusfleoufnjfrgsshmi` (eu-north-1, ~10 USD/month)
-- Container App: `sports-event-manager-perf` in `sports-event-manager-dev-rg`,
-  on the shared `kanban-env`
-- URL: `https://sports-event-manager-perf.lemonbay-48b8af2a.swedencentral.azurecontainerapps.io`
-- CPU/memory sized to match prod: 0.5 vCPU, 1 GiB per replica. Replica count
-  does NOT match prod: this env runs min 2 / max 3 for measurement, while prod
-  runs `minReplicas: 1` (see Prod environment below). The PERF-01 result does
-  not depend on this difference — the 2026-09-01 run found replica count is
-  not the constraint (3 → 5 moved throughput by 2 rps) — but the two configs
-  are not identical and shouldn't be described as such.
-- **Scaled to `minReplicas 0` between runs** so it costs nothing idle. Scale it
-  back up before measuring, and check `az containerapp replica list` — a run
-  against a cold or single replica is not comparable to an earlier one.
-- Config is in `.env.perf` (gitignored). `scripts/perf-env.ts` reaches this
-  project through an **exact-ref allowlist**: dev is explicitly refused, prod is
-  refused by default-deny. Never add either.
-- Auth rate limits are raised here (`sign_in_sign_ups = 500`) because the
-  harness signs in 90 users at the start of a run. Phone auth is enabled;
-  the harness uses password sign-in on the seeded +4672000xxxx pool.
-
-To delete when PERF-01 is closed: `az containerapp delete` plus removing the
-Supabase project, and drop the allowlist entry in `scripts/perf-env.ts`.
+- Container App `sports-event-manager-perf` in `sports-event-manager-dev-rg`
+  (shared `kanban-env`) **still exists**, scaled to `minReplicas 0`, so it costs
+  nothing idle. Delete it with
+  `az containerapp delete -n sports-event-manager-perf -g sports-event-manager-dev-rg`.
+- To measure again: create a new disposable Supabase project, add its exact ref
+  to `ALLOWED_HOSTED_REFS` in `scripts/perf-env.ts` (never dev or prod), put
+  its config in `.env.perf`, and seed it with `npm run seed:perf`. Raise
+  `sign_in_sign_ups` (the harness signs in 90 users at once) and match prod's
+  CPU/memory (0.5 vCPU, 1 GiB) on the Container App.
 
 ## Prod environment
 
