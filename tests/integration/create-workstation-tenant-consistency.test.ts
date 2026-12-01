@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { createClient } from '@supabase/supabase-js'
+import type { Database } from '@/types/database'
 import {
   createTenant,
   createUserWithRole,
@@ -217,5 +219,79 @@ describe('SEC-01: create_workstation rejects cross-tenant event_id/stage_id', ()
 
     expect(error).not.toBeNull()
     expect(error?.message).toMatch(/workstations_event_tenant_fkey/)
+  })
+})
+
+// Migration 20261201092633: 20260930141000 re-created create_workstation as
+// SECURITY DEFINER, which bypassed RLS, and the drop reset its ACL so anon could
+// execute it. These pin both halves: anon cannot call it at all, and a signed-in
+// user who is not a tenant admin is stopped by RLS on the insert.
+describe('create_workstation runs as the caller (RLS applies) and anon cannot call it', () => {
+  let tenant: { id: string }
+  let event: { id: string }
+  let clientOfficial: Awaited<ReturnType<typeof signInAsClient>>
+
+  beforeAll(async () => {
+    tenant = await createTenant('Tenant WS Invoker')
+    const official = await createUserWithRole(tenant.id, 'official')
+    clientOfficial = await signInAsClient(official.phone, '000000')
+
+    const { data, error } = await serviceClient()
+      .from('events')
+      .insert({
+        tenant_id: tenant.id,
+        name: 'WS Invoker Event',
+        event_type: 'race',
+        start_date: '2026-06-01',
+        end_date: '2026-06-01',
+      })
+      .select()
+      .single()
+    if (error) throw error
+    event = data
+  })
+
+  afterAll(async () => {
+    await cleanupTenant(tenant.id)
+  })
+
+  async function workstationCount() {
+    const { count, error } = await serviceClient()
+      .from('workstations')
+      .select('id', { count: 'exact', head: true })
+      .eq('event_id', event.id)
+    if (error) throw error
+    return count
+  }
+
+  it('denies anon executing the RPC', async () => {
+    const anon = createClient<Database>(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!)
+    const { data, error } = await anon.rpc('create_workstation', {
+      p_tenant_id: tenant.id,
+      p_event_id: event.id,
+      p_name: 'Anon workstation',
+      p_capacity_ceiling: 1,
+      p_windows: [],
+      p_todos: [],
+    })
+
+    expect(data).toBeNull()
+    expect(error).not.toBeNull()
+    expect(await workstationCount()).toBe(0)
+  })
+
+  it("stops an official in the same tenant at RLS instead of inserting as the function's owner", async () => {
+    const { data, error } = await clientOfficial.rpc('create_workstation', {
+      p_tenant_id: tenant.id,
+      p_event_id: event.id,
+      p_name: 'Official workstation',
+      p_capacity_ceiling: 1,
+      p_windows: [],
+      p_todos: [],
+    })
+
+    expect(data).toBeNull()
+    expect(error).not.toBeNull()
+    expect(await workstationCount()).toBe(0)
   })
 })
