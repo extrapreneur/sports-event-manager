@@ -78,7 +78,7 @@ Supabase project, and drop the allowlist entry in `scripts/perf-env.ts`.
 
 - Dev Messaging Service: Swedish number +46728101619
 - Prod Messaging Service: Swedish number +46766900096
-- Dev login can be tested via Supabase Test Phone Numbers — number `46768109304` with fixed OTP code `000000` (dev Supabase project `lhflutwvwvzawzbcuwup`), bypasses Twilio entirely
+- Dev login can be tested via Supabase Test Phone Numbers — number `<dev test number>` with fixed OTP code `000000` (dev Supabase project `lhflutwvwvzawzbcuwup`), bypasses Twilio entirely
 - Prod login has always used the real Twilio sender — no Supabase Test Phone Number entry was ever added to prod (confirmed 2026-08-18; the earlier note claiming otherwise was incorrect)
 
 ### Send SMS hook — one-time codes from the tenant's sender (B14)
