@@ -72,6 +72,12 @@ export default async function AdminAccountPage({ params }: Props) {
         i18nNamespace="admin"
         language={language}
         layout="desktop"
+        // N31: same request-time key as the official account page. Admins have
+        // an officials row here (checked above), so announcements reach them
+        // through officials.user_id like anyone else on the roster. Without
+        // this, someone with both roles found the push row only on the
+        // official surface and took its absence here for a bug.
+        vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
         iceContact={iceContact}
       />
     </div>

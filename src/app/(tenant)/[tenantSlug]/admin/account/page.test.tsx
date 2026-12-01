@@ -160,8 +160,24 @@ describe('AdminAccountPage', () => {
       i18nNamespace: 'admin',
       language: 'en',
       layout: 'desktop',
+      vapidPublicKey: null,
       iceContact: null,
     })
+  })
+
+  // N31: an admin on the roster gets the push row too, from the same
+  // request-time env var as the official account page.
+  it('passes VAPID_PUBLIC_KEY through to the form', async () => {
+    vi.stubEnv('VAPID_PUBLIC_KEY', 'BKey')
+    const official = { id: 'off-1', name: 'Peter', phone: '0701234567', sms_opt_out: false }
+    const fromMock = vi.fn()
+    fromMock.mockReturnValueOnce(chain({ data: official })).mockReturnValueOnce(chain({ data: [] }))
+    mockUser('user-1', { name: 'Peter' }, fromMock)
+
+    const result = await AdminAccountPage({ params: PARAMS })
+
+    expect(findByType(result, AccountForm)!.props.vapidPublicKey).toBe('BKey')
+    vi.unstubAllEnvs()
   })
 
   // The system_admin-is-global rule lives in hasAdminAccessToTenant, reached

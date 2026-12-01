@@ -360,8 +360,8 @@ describe('AccountForm autosave', () => {
 })
 
 describe('AccountForm push row (N31)', () => {
-  // Only the official account page passes a key; the admin page and an
-  // environment without VAPID configured must not show a row that cannot work.
+  // Both account pages pass the key from the env; an environment without VAPID
+  // configured must not show a row that cannot work.
   it('is absent without a VAPID key', () => {
     render(<AccountForm {...baseProps} />)
     expect(screen.queryByText('account.pushLabel')).toBeNull()
