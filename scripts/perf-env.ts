@@ -48,9 +48,10 @@ import type { Database } from '../src/types/database'
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1'])
 
 /**
- * The one hosted project the perf scripts may touch: a dedicated, disposable
- * instance created for the PERF-01 load run (2026-09-01), holding nothing but
- * seeded volume data.
+ * The hosted projects the perf scripts may touch. Empty since 2026-12-01: the
+ * disposable PERF-01 project (jsusfleoufnjfrgsshmi, created 2026-09-01) was
+ * deleted, so only a local stack is allowed. A new perf project means adding
+ * its exact ref here.
  *
  * This is an exact-ref allowlist, deliberately not a "isn't dev or prod" rule
  * and not an env-var override — either of those would let a typo or a copied
@@ -59,7 +60,7 @@ const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1'])
  *
  * Dev (lhflutwvwvzawzbcuwup) and prod must never be added.
  */
-const ALLOWED_HOSTED_REFS = new Set(['jsusfleoufnjfrgsshmi'])
+const ALLOWED_HOSTED_REFS = new Set<string>()
 
 const FORBIDDEN_HOSTED_REFS = new Set(['lhflutwvwvzawzbcuwup'])
 
