@@ -38,7 +38,6 @@ next-env.d.ts
 supabase/.temp/
 # Studio SQL-editor autosaves — per-developer scratch, not source
 supabase/snippets/
-DEVELOPMENT.md
 
 # Personal Claude context — not committed
 CLAUDE.md
