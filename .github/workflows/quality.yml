@@ -566,6 +566,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-guc-transaction-local.mjs
 
+      # B32: a SECURITY DEFINER function bypasses RLS, so if anon can execute
+      # it, it is an unauthenticated API endpoint. `create or replace` keeps
+      # an existing function's grants, so the default privileges fixed in
+      # 20261202140818 are not enough on their own.
+      - name: Check every SECURITY DEFINER function revokes anon
+        if: ${{ !cancelled() }}
+        run: node scripts/check-definer-anon-revoke.mjs
+
       - name: Warn about destructive migrations with no snapshot (REL-04)
         if: ${{ !cancelled() }}
         env:

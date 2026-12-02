@@ -232,6 +232,48 @@ result proves the _caller_ handles a given shape correctly; it proves
 nothing about whether the real function still produces that shape. Only
 an integration test running the actual SQL closes that gap.
 
+### Function grants (B32, migration `20261202140818`)
+
+**A new function is executable only by its owner and `service_role`.**
+Migration `20261202140818` removed both defaults that used to open every new
+function in `public` to the API: Supabase's schema default ACL (direct
+EXECUTE to `anon` and `authenticated`) and Postgres's global EXECUTE to
+`PUBLIC`. So every new function needs its grants written out:
+
+```sql
+-- RPC that signed-in users call through the user client:
+grant execute on function public.f(uuid, text) to authenticated;
+
+-- Service-client-only RPC: nothing to grant, service_role already has it.
+
+-- Called from inside a PERF-06 *_cached RPC (runs as cache_rpc_reader):
+grant execute on function public.f(uuid) to cache_rpc_reader;
+```
+
+Forgetting the grant fails loudly (`42501 permission denied for function`)
+on first use, so the integration suite catches it. That is the intended
+direction: forgetting a _revoke_ used to fail silently, as an open endpoint.
+
+**`create or replace` keeps the old ACL.** Replacing an existing function
+does not apply the new defaults, so every migration that creates or replaces
+a `SECURITY DEFINER` function must also say:
+
+```sql
+revoke execute on function public.f(uuid) from public, anon;
+```
+
+The `Migration guards` job enforces this
+(`scripts/check-definer-anon-revoke.mjs`, for migrations from
+`20261202140818` on). A helper that anon must be able to call on purpose,
+because an RLS policy on a table anon can read calls it, is declared with a
+comment line `-- anon-execute: <name> — <why>` instead. Five are deliberately
+anon-executable today: `get_user_role`, `is_system_admin`,
+`is_on_workstation_shift`, `is_own_official_row`, `shares_shift_with_caller`.
+All of them answer about `auth.uid()`, which is NULL for anon.
+
+Trigger functions need no grant at all: Postgres checks EXECUTE at
+`CREATE TRIGGER`, not when the trigger fires.
+
 ## The ordering guarantee (why `Window:` exists)
 
 **Schema goes first, and the app follows minutes later.** `deploy-prod.yml`

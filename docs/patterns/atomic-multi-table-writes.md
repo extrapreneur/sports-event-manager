@@ -84,11 +84,12 @@ When writing the RPC:
       caller with no role yet (`SECURITY DEFINER`, gated by a token instead
       of RLS — see ADR-0001). Default to invoker so RLS inside the function
       body stays the real gate, not "can call the function at all."
-- [ ] **Explicit grant, not the default PUBLIC execute.** `revoke all on
-function ... from public` then `grant execute ... to authenticated`
-      (or `service_role` for the rare pre-auth case). F-SEC-13 tracks the
-      RPCs that still rely on the default grant (`create_workstation`,
-      `sync_event_stages`) — don't repeat that gap in a new one.
+- [ ] **Explicit grant.** Since migration `20261202140818` (B32) a new
+      function is executable only by its owner and `service_role`, so an RPC
+      for signed-in users needs `grant execute ... to authenticated`. A
+      `SECURITY DEFINER` one also needs `revoke execute ... from public,
+anon` in the same file (CI-enforced). See "Function grants" in
+      `.claude/reference/migrations.md`.
 - [ ] **Forward-fix header**, per `.claude/CLAUDE.md` — a brand-new RPC is
       `additive` (rollback is `drop function if exists`); a `replace` of an
       existing RPC's body needs the return-shape contract check below.
