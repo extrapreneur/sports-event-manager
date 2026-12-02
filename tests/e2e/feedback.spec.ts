@@ -76,7 +76,8 @@ test('a tenant admin sends a bug report with an image from the sidebar', async (
   tenantAdminPage: page,
 }) => {
   await page.goto(`${base}/admin`)
-  await page.getByRole('button', { name: 'Account and help' }).first().click()
+  // The support group starts open for an admin who has never folded it away,
+  // which a fresh browser context never has. Clicking its toggle would close it.
   await page.getByRole('link', { name: 'Feedback' }).first().click()
 
   await expect(page).toHaveURL(/\/admin\/feedback\?from=/)
