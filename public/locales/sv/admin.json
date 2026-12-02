@@ -14,7 +14,7 @@
     "openMenu": "Öppna meny",
     "closeMenu": "Stäng meny",
     "participants": "Deltagare",
-    "allEvents": "Alla event",
+    "allEvents": "Alla evenemang",
     "settings": "Inställningar",
     "helpGuide": "Hjälp och guide",
     "feedback": "Feedback",
@@ -64,8 +64,8 @@
     "participantsConflicts_other": "{{count}} konflikter",
     "onboardingGuide": {
       "sectionLabel": "Kom igång",
-      "title": "Kom igång med ditt event",
-      "intro": "Fem steg från eventinställningar till publicering. Du kan hoppa mellan stegen, men de bygger på varandra i den här ordningen.",
+      "title": "Kom igång med ditt evenemang",
+      "intro": "Fem steg från evenemangsinställningar till publicering. Du kan hoppa mellan stegen, men de bygger på varandra i den här ordningen.",
       "progress": "{{completed}} av {{total}} klart",
       "progressLabel": "Framsteg i guiden",
       "glossaryLabel": "Vad är vad?",
@@ -76,7 +76,7 @@
       "addWorkArea": "Lägg till arbetsområde",
       "inviteOfficials": "Bjud in funktionärer",
       "openScheduling": "Öppna schemaläggning",
-      "publishEvent": "Publicera eventet",
+      "publishEvent": "Publicera evenemanget",
       "schedulingLocked": "Låses upp när det finns arbetsområden och bekräftade funktionärer.",
       "status": {
         "complete": "Klart",
@@ -87,7 +87,7 @@
       "steps": {
         "eventConfig": {
           "title": "Evenemangsinställningar",
-          "description": "Lägg in namn och etapper. Tävlingsetappens tider bestämmer eventets datum."
+          "description": "Lägg in namn och etapper. Tävlingsetappens tider bestämmer evenemangets datum."
         },
         "workAreas": {
           "title": "Arbetsområden",
@@ -103,17 +103,17 @@
         },
         "publishing": {
           "title": "Publicera",
-          "description": "Publicering öppnar deltagarnas registreringssida och deltagarsidor. Funktionärer kan se eventinformation redan när eventet är ett utkast."
+          "description": "Publicering öppnar deltagarnas registreringssida och deltagarsidor. Funktionärer kan se evenemangsinformation redan när evenemanget är ett utkast."
         }
       },
       "glossary": {
         "stage": {
           "term": "Etapp",
-          "description": "En fas i eventet, till exempel uppbyggnad, tävling eller nedmontering."
+          "description": "En fas i evenemanget, till exempel uppbyggnad, tävling eller nedmontering."
         },
         "raceStage": {
           "term": "Tävlingsetapp",
-          "description": "Etappen som är själva tävlingen. Dess tider bestämmer eventets datum och den visas för deltagarna."
+          "description": "Etappen som är själva tävlingen. Dess tider bestämmer evenemangets datum och den visas för deltagarna."
         },
         "granularity": {
           "term": "Schemaintervall",
@@ -129,7 +129,7 @@
         },
         "published": {
           "term": "Publicerat",
-          "description": "Deltagarnas registreringssida och deltagarsidor är öppna. Funktionärer kan se eventet redan som utkast."
+          "description": "Deltagarnas registreringssida och deltagarsidor är öppna. Funktionärer kan se evenemanget redan som utkast."
         }
       }
     }
@@ -166,8 +166,8 @@
     "datesDuration": "Datum / längd",
     "schedulingGranularity": "Schemaintervall",
     "stageHelpToggle": "Visa förklaring om etapper",
-    "stageHelpTitle": "Etapper är eventets faser",
-    "stageHelpBody": "Till exempel Setup före loppet, Race under och Teardown efter. Markera själva tävlingen som Tävling – dess tider bestämmer eventets datum.",
+    "stageHelpTitle": "Etapper är evenemangets faser",
+    "stageHelpBody": "Till exempel Setup före loppet, Race under och Teardown efter. Markera själva tävlingen som Tävling – dess tider bestämmer evenemangets datum.",
     "stageHelpMore": "Mer i Vad är vad?",
     "granularityLockedNote": "Datumen hämtas från tävlingsetappens tider. Schemaintervallet är låst till 60 min i nuvarande version.",
     "stagesLabel": "Etapper",
@@ -212,7 +212,7 @@
     "stageTimesInvalid": "En etapps sluttid måste vara efter dess starttid.",
     "publishPreconditionFailed": "Evenemanget kan inte publiceras än. Se till att det har ett namn och minst en tävlingsetapp, och försök sedan igen.",
     "logoUploadError": "Något gick fel när logotypen skulle laddas upp. Försök igen.",
-    "eventArchived": "Eventet är arkiverat och kan inte ändras. Återställ det först.",
+    "eventArchived": "Evenemanget är arkiverat och kan inte ändras. Återställ det först.",
     "infoSections": "Infosektioner",
     "addInfoSection": "+ Lägg till infosektion",
     "noInfoSections": "Inga infosektioner än.",
@@ -340,8 +340,8 @@
     "startLabel": "Start (valfri)",
     "clearStart": "Ta bort start",
     "assigneesLabel": "Tilldelade funktionärer",
-    "assigneesHint": "Bekräftade funktionärer i det här eventet. De ser uppgiften i Mitt schema och kan bocka av den.",
-    "noOfficials": "Inga bekräftade funktionärer i det här eventet än.",
+    "assigneesHint": "Bekräftade funktionärer i det här evenemanget. De ser uppgiften i Mitt schema och kan bocka av den.",
+    "noOfficials": "Inga bekräftade funktionärer i det här evenemanget än.",
     "doneLabel": "Uppgiften är klar",
     "nameRequired": "Namn krävs",
     "deadlineRequired": "Deadline krävs",
@@ -378,8 +378,8 @@
     "sending": "Skickar…",
     "remove": "Ta bort",
     "cancel": "Avbryt",
-    "removeConfirmTitle": "Ta bort från eventet?",
-    "removeConfirmBody": "{{name}} tas bort från det här eventet och dess schema. Är personen inte med i något annat event tas den bort från organisationen också. Det går inte att ångra.",
+    "removeConfirmTitle": "Ta bort från evenemanget?",
+    "removeConfirmBody": "{{name}} tas bort från det här evenemanget och dess schema. Är personen inte med i något annat evenemang tas den bort från organisationen också. Det går inte att ångra.",
     "removeConfirm": "Är du säker? Det här frigör alla inplaneringar för den här funktionären.",
     "resendConfirmTitle": "Skicka inbjudan igen?",
     "resendConfirmBody": "Om {{name}} redan har öppnat sin inbjudningslänk och har en kod blir den ogiltig när du skickar igen. Hen behöver då använda det nya SMS:et i stället.",
@@ -424,15 +424,15 @@
     "adminCapReachedShort": "Alla adminplatser används",
     "makeAdminRequiresConfirmed": "Kan bli admin när inbjudan är bekräftad",
     "fromEvents": {
-      "open": "Från andra event",
-      "title": "Lägg till från andra event",
-      "hint": "Funktionärer från organisationens andra event som inte är med i det här än.",
-      "search": "Sök på namn, nummer eller event",
+      "open": "Från andra evenemang",
+      "title": "Lägg till från andra evenemang",
+      "hint": "Funktionärer från organisationens andra evenemang som inte är med i det här än.",
+      "search": "Sök på namn, nummer eller evenemang",
       "noMatches": "Ingen matchar.",
       "notice": "De får en notis i appen om att de lagts till. Inget SMS skickas, och en bekräftad funktionär behöver inte tacka ja igen.",
       "add": "Lägg till",
       "addCount": "Lägg till {{n}}",
-      "duplicateHint": "Är personen med i ett av era andra event, använd Från andra event.",
+      "duplicateHint": "Är personen med i ett av era andra evenemang, använd Från andra evenemang.",
       "selectAll": "Markera alla",
       "selectMatches": "Markera träffarna",
       "deselectAll": "Avmarkera alla",
@@ -446,7 +446,7 @@
   },
   "participants": {
     "title": "Deltagare",
-    "subtitle": "Startlistan för eventets tävlingsetapper.",
+    "subtitle": "Startlistan för evenemangets tävlingsetapper.",
     "withdrawn": "Inte på Race Results-listan",
     "hidden": "Dold",
     "manual": "Tillagd för hand",
@@ -483,7 +483,7 @@
       "cancel": "Avbryt",
       "close": "Stäng",
       "noLinkChip": "Ingen länk",
-      "noStagesWithLink": "Ingen av eventets tävlingsetapper har någon Race Results-länk än. Lägg till en i etappinställningarna först.",
+      "noStagesWithLink": "Ingen av evenemangets tävlingsetapper har någon Race Results-länk än. Lägg till en i etappinställningarna först.",
       "summary": "{{inserted}} tillagda, {{updated}} uppdaterade, {{withdrawn}} strukna, {{revived}} återkomna.",
       "skipped": "{{count}} rad(er) saknade användbart ID och hoppades över.",
       "genericError": "Importen kunde inte slutföras."
@@ -508,7 +508,7 @@
       "unhideSuccess": "{{name}} visas igen",
       "removeSuccess": "{{name}} togs bort",
       "removeConfirmTitle": "Ta bort deltagare?",
-      "removeConfirmBody": "{{name}} tas bort från det här eventet. Det går inte att ångra.",
+      "removeConfirmBody": "{{name}} tas bort från det här evenemanget. Det går inte att ångra.",
       "cancel": "Avbryt",
       "genericError": "Kunde inte uppdatera deltagaren. Försök igen."
     },
@@ -797,11 +797,11 @@
     "smsSenderKeptHint": "Det sparade namnet ”{{name}}” finns kvar och används igen om kunden går över till Professional.",
     "smsSenderActiveHint": "SMS från den här kunden skickas som ”{{name}}”.",
     "smsSenderEmptyHint": "Inget namn angivet. Den här kunden skickar från plattformens nummer.",
-    "tenantAdmins": "Tenantadministratörer",
-    "tenantAdminsHint": "Vilka som kan logga in och administrera den här tenanten. Nivån sätter maxantalet; administratörer behåller åtkomst i den ordning de lades till.",
+    "tenantAdmins": "Kundadministratörer",
+    "tenantAdminsHint": "Vilka som kan logga in och administrera den här kunden. Nivån sätter maxantalet; administratörer behåller åtkomst i den ordning de lades till.",
     "adminsUsedOfCap": "{{count}} av {{cap}} använda",
-    "noAdminsYet": "Den här tenanten har inga administratörer än",
-    "noAdminsHint": "Ingen kan logga in på tenanten förrän en administratör läggs till.",
+    "noAdminsYet": "Den här kunden har inga administratörer än",
+    "noAdminsHint": "Ingen kan logga in på kunden förrän en administratör läggs till.",
     "addAdmin": "Lägg till administratör",
     "addAdminPhone": "Telefonnummer",
     "addAdminHint": "Personen loggar in med det här numret. Finns kontot redan återanvänds det.",
@@ -815,19 +815,19 @@
     "addAdminName": "Namn",
     "addAdminNamePlaceholder": "För- och efternamn",
     "removeAdminConfirmTitle": "Ta bort administratör?",
-    "removeAdminConfirmBody": "{{name}} förlorar behörigheten att administrera den här tenanten. Personen ligger kvar i funktionärslistan och behåller sina pass — bara administratörsrollen tas bort. Du kan lägga till personen igen senare.",
-    "removeAdminConfirmBodyUnnamed": "Administratören förlorar behörigheten att administrera den här tenanten. Personen ligger kvar i funktionärslistan och behåller sina pass — bara administratörsrollen tas bort. Du kan lägga till personen igen senare.",
-    "lastAdminHint": "En tenant måste ha minst en administratör.",
+    "removeAdminConfirmBody": "{{name}} förlorar behörigheten att administrera den här kunden. Personen ligger kvar i funktionärslistan och behåller sina pass — bara administratörsrollen tas bort. Du kan lägga till personen igen senare.",
+    "removeAdminConfirmBodyUnnamed": "Administratören förlorar behörigheten att administrera den här kunden. Personen ligger kvar i funktionärslistan och behåller sina pass — bara administratörsrollen tas bort. Du kan lägga till personen igen senare.",
+    "lastAdminHint": "En kund måste ha minst en administratör.",
     "firstAdminSection": "Första administratören",
-    "firstAdminHint": "Någon måste kunna logga in på den nya tenanten. Personen läggs till som dess första administratör.",
+    "firstAdminHint": "Någon måste kunna logga in på den nya kunden. Personen läggs till som dess första administratör.",
     "systemAdmins": "Systemadministratörer",
-    "systemAdminsHint": "Vilka som kan logga in i den här vyn och hantera alla tenants. Det måste alltid finnas minst en.",
+    "systemAdminsHint": "Vilka som kan logga in i den här vyn och hantera alla kunder. Det måste alltid finnas minst en.",
     "addSystemAdmin": "Lägg till systemadministratör",
-    "addSystemAdminHint": "Personen loggar in med det här numret och får åtkomst till alla tenants. Finns kontot redan återanvänds det.",
+    "addSystemAdminHint": "Personen loggar in med det här numret och får åtkomst till alla kunder. Finns kontot redan återanvänds det.",
     "systemAdminYou": "Du",
     "removeSystemAdminConfirmTitle": "Ta bort systemadministratör?",
-    "removeSystemAdminConfirmBody": "{{name}} förlorar åtkomsten till systemadminvyn och därmed till alla tenants. Roller som personen har i en enskild tenant ligger kvar. Du kan lägga till personen igen senare.",
-    "removeSystemAdminConfirmBodyUnnamed": "Systemadministratören förlorar åtkomsten till systemadminvyn och därmed till alla tenants. Roller som personen har i en enskild tenant ligger kvar. Du kan lägga till personen igen senare.",
+    "removeSystemAdminConfirmBody": "{{name}} förlorar åtkomsten till systemadminvyn och därmed till alla kunder. Roller som personen har i en enskild kund ligger kvar. Du kan lägga till personen igen senare.",
+    "removeSystemAdminConfirmBodyUnnamed": "Systemadministratören förlorar åtkomsten till systemadminvyn och därmed till alla kunder. Roller som personen har i en enskild kund ligger kvar. Du kan lägga till personen igen senare.",
     "lastSystemAdminHint": "Det måste alltid finnas minst en systemadministratör.",
     "cannotRemoveSelfHint": "Du kan inte ta bort dig själv. Be en annan systemadministratör.",
     "editOwnName": "Ändra namn",
@@ -916,10 +916,10 @@
     }
   },
   "events": {
-    "noEventsTitle": "Inga event än",
-    "noEventsBody": "Den här arrangören har inga event än.",
-    "title": "Event",
-    "activeOfCap": "{{active}} av {{cap}} aktiva event",
+    "noEventsTitle": "Inga evenemang än",
+    "noEventsBody": "Den här arrangören har inga evenemang än.",
+    "title": "Evenemang",
+    "activeOfCap": "{{active}} av {{cap}} aktiva evenemang",
     "filterLabel": "Filtrera på status",
     "filterAll": "Alla",
     "status": {
@@ -929,8 +929,8 @@
     },
     "noMatching": {
       "draft": "Inga utkast",
-      "published": "Inga publicerade event",
-      "archived": "Inga arkiverade event"
+      "published": "Inga publicerade evenemang",
+      "archived": "Inga arkiverade evenemang"
     },
     "stages": "Etapper",
     "officials": "Funktionärer",
@@ -939,16 +939,16 @@
     "unarchive": "Återställ",
     "cancel": "Avbryt",
     "archiveConfirmTitle": "Arkivera {{name}}?",
-    "archiveConfirmBody": "Ett arkiverat event låses för redigering och försvinner från funktionärernas eventlista. Det frigör en av era platser för aktiva event. Du kan återställa det senare om en plats är ledig.",
+    "archiveConfirmBody": "Ett arkiverat evenemang låses för redigering och försvinner från funktionärernas evenemangslista. Det frigör en av era platser för aktiva evenemang. Du kan återställa det senare om en plats är ledig.",
     "datesNotSet": "Datum ej angivna",
     "officialsInvited": "+{{invited}} inbjudna",
     "actionsFor": "Åtgärder för {{name}}",
     "createEvent": {
-      "create": "Skapa event",
-      "title": "Skapa event",
-      "name": "Eventets namn",
+      "create": "Skapa evenemang",
+      "title": "Skapa evenemang",
+      "name": "Evenemangets namn",
       "source": "Kopiera från",
-      "sourceBlank": "Inget (tomt event)",
+      "sourceBlank": "Inget (tomt evenemang)",
       "sourceArchived": "{{name}} (arkiverat)",
       "copyHeading": "Vad ska kopieras",
       "copy": {
@@ -965,21 +965,21 @@
       "stageDatesHint": "Nya datum för de kopierade etapperna. Klockslagen behålls, och ändrar du den första följer resten med.",
       "stageDate": "Datum för {{name}}",
       "undatedStages": "Etapper utan tider kopieras utan datum.",
-      "draftNote": "Eventet skapas som utkast.",
-      "capArchiveFirst": "Er plan har plats för ett aktivt event. Arkivera det för att skapa ett nytt.",
-      "capUpgrade": "Alla platser för aktiva event i er plan används. Arkivera ett event eller uppgradera för fler.",
-      "officialsNote": "Funktionärerna du kopierar ser det nya eventet i appen direkt, markerat som nytt – även medan det är ett utkast.",
-      "nameTaken": "Det finns redan ett event med det här namnet."
+      "draftNote": "Evenemanget skapas som utkast.",
+      "capArchiveFirst": "Er plan har plats för ett aktivt evenemang. Arkivera det för att skapa ett nytt.",
+      "capUpgrade": "Alla platser för aktiva evenemang i er plan används. Arkivera ett evenemang eller uppgradera för fler.",
+      "officialsNote": "Funktionärerna du kopierar ser det nya evenemanget i appen direkt, markerat som nytt – även medan det är ett utkast.",
+      "nameTaken": "Det finns redan ett evenemang med det här namnet."
     },
     "archivedBanner": {
-      "title": "Eventet är arkiverat",
+      "title": "Evenemanget är arkiverat",
       "body": "Inget i det kan ändras, och funktionärerna ser det inte längre. Återställ det för att redigera igen; det kommer tillbaka som utkast.",
       "restore": "Återställ"
     }
   },
   "settings": {
     "title": "Inställningar",
-    "subtitle": "Gäller alla event och funktionärernas vyer.",
+    "subtitle": "Gäller alla evenemang och funktionärernas vyer.",
     "appearance": "Utseende",
     "colorTheme": "Färgtema",
     "colorThemeBlue": "Blå",
@@ -1011,8 +1011,8 @@
     "completeNote": "Alla de senaste fyra veckorna har en backup, inklusive uppladdade filer (logotyper, profilbilder).",
     "olderTitle": "Äldre än fyra veckor",
     "olderNote": "Ligger kvar på en plats som nyare körningar inte har ersatt än. Den går att återställa, men är utanför rotationen — veckorna efter den saknas.",
-    "restoreTitle": "Återställa en tenant",
-    "restoreNote": "Det går ännu inte att skriva tillbaka en tenant från den här sidan. Tills dess gäller den manuella vägen i runbooken (avsnitt 6): återställ till en separat databas, plocka ut tenanten där och skriv tillbaka den som en granskad migration.",
+    "restoreTitle": "Återställa en kund",
+    "restoreNote": "Det går ännu inte att skriva tillbaka en kund från den här sidan. Tills dess gäller den manuella vägen i runbooken (avsnitt 6): återställ till en separat databas, plocka ut kunden där och skriv tillbaka den som en granskad migration.",
     "runbook": "Runbook för backup och återställning",
     "workflowRuns": "Körningar av backup-workflowen",
     "unconfigured": "Den här miljön har ingen backuplistning konfigurerad. Bara produktion har veckobackuper.",
@@ -1025,7 +1025,7 @@
     "timesUtc": "Tiderna är i UTC.",
     "previews": {
       "title": "Förhandsvisa återställning",
-      "intro": "Innan något återställs: förhandsvisa vad det skulle ändra. Kör en förhandsvisning i GitHub med en plats och tenantens id (nedan), så visas resultatet här. Förhandsvisningen läser prod men skriver aldrig dit.",
+      "intro": "Innan något återställs: förhandsvisa vad det skulle ändra. Kör en förhandsvisning i GitHub med en plats och kundens id (nedan), så visas resultatet här. Förhandsvisningen läser prod men skriver aldrig dit.",
       "run": "Kör en förhandsvisning i GitHub",
       "none": "Ingen förhandsvisning än",
       "previewed": "Förhandsvisad {{when}} · plats {{slot}}, vecka {{week}}",
@@ -1036,9 +1036,9 @@
     "preview": {
       "back": "Säkerhetskopior",
       "title": "Förhandsvisning: {{name}}",
-      "subtitle": "Vad en återställning av den här tenanten från plats {{slot}} skulle göra med live-prod. Förhandsvisad {{when}}.",
+      "subtitle": "Vad en återställning av den här kunden från plats {{slot}} skulle göra med live-prod. Förhandsvisad {{when}}.",
       "readFailed": "Förhandsvisningen kunde inte läsas. Kör den igen från GitHub, eller kontrollera åtkomsttoken (runbookens avsnitt 6).",
-      "tenantGone": "Tenanten finns inte längre i live-prod: den togs bort efter att backupen togs.",
+      "tenantGone": "Kunden finns inte längre i live-prod: den togs bort efter att backupen togs.",
       "noChanges": "Inga skillnader: en återställning skulle inte ändra något",
       "changedTitle_one": "{{count}} tabell skulle ändras",
       "changedTitle_other": "{{count}} tabeller skulle ändras",
@@ -1051,10 +1051,10 @@
       "missingUsers": "Användare som tagits bort sedan backupen — återställda rader skulle peka på dem: {{list}}.",
       "newTables": "Tabeller som skapats sedan backupen — det finns inget att återställa dem från: {{list}}.",
       "drift": "Kolumner som lagts till (+) eller tagits bort (−) i live sedan backupen: {{list}}.",
-      "inbound": "Främmande nycklar in i tenantens tabeller utifrån: {{list}}.",
+      "inbound": "Främmande nycklar in i kundens tabeller utifrån: {{list}}.",
       "unchangedTitle_one": "{{count}} tabell oförändrad",
       "unchangedTitle_other": "{{count}} tabeller oförändrade",
-      "outOfScope": "Inte tenantens data, så inte jämfört: {{list}}.",
+      "outOfScope": "Inte kundens data, så inte jämfört: {{list}}.",
       "nothingWritten": "Ingenting har skrivits. Förhandsvisningen innehåller antal, id:n och kolumnnamn, aldrig värden.",
       "keptTitle_one": "{{count}} tabell behålls som i live",
       "keptTitle_other": "{{count}} tabeller behålls som i live",
