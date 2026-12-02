@@ -1,7 +1,7 @@
 import { redirect, notFound } from 'next/navigation'
 import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
-import WorkstationsList from './_components/workstations-list'
+import WorkstationsList from '../_components/workstations-list'
 
 interface Props {
   params: Promise<{ tenantSlug: string; eventId: string }>
