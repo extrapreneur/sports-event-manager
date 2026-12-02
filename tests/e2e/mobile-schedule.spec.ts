@@ -162,14 +162,17 @@ test.describe('admin navigation on a phone', () => {
     ]) {
       await expect(drawer.getByRole('link', { name: label })).toBeVisible()
     }
-    // N67: the support items sit behind one collapsed row, Account on top.
+    // N67: the support items sit behind one row, Account on top. Open until
+    // the admin folds it away, which a fresh browser context never has.
     const support = drawer.getByRole('button', { name: 'Account and help' })
-    await expect(support).toHaveAttribute('aria-expanded', 'false')
-    await support.click()
+    await expect(support).toHaveAttribute('aria-expanded', 'true')
     for (const label of ['Account', 'Help and guide', 'Official view']) {
       await expect(drawer.getByRole('link', { name: label })).toBeVisible()
     }
     await expect(drawer.getByRole('button', { name: 'Log out' })).toBeVisible()
+    await support.click()
+    await expect(support).toHaveAttribute('aria-expanded', 'false')
+    await expect(drawer.getByRole('link', { name: 'Account' })).toBeHidden()
   })
 
   test('tapping a link navigates and closes the drawer', async ({ tenantAdminPage: page }) => {
