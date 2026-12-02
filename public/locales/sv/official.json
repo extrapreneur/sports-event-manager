@@ -151,7 +151,7 @@
     "deleteFailed": "Kunde inte ta bort perioden. Försök igen.",
     "errorEndBeforeStart": "Sluttiden måste vara efter starttiden.",
     "manageLink": "Hantera frånvaro",
-    "eventDatesHint": "Eventet pågår {{from}} – {{to}}.",
+    "eventDatesHint": "Evenemanget pågår {{from}} – {{to}}.",
     "sectionLabel": "Frånvaro",
     "setByOrganisers": "Satt av arrangörerna",
     "notOwned": "Arrangörerna satte den här – bara de kan ta bort den."
@@ -160,14 +160,14 @@
     "sectionHeading": "Andra organisationer"
   },
   "events": {
-    "title": "Dina event",
-    "subtitle": "Välj vilket event du vill öppna.",
+    "title": "Dina evenemang",
+    "subtitle": "Välj vilket evenemang du vill öppna.",
     "new": "Nytt",
-    "emptyTitle": "Inga event än",
-    "emptyBody": "Du har inte lagts till i något event hos den här arrangören än.",
-    "changeEvent": "Byt event",
-    "changeEventSub": "Växla till ett annat av dina event",
-    "sectionHeading": "Event",
+    "emptyTitle": "Inga evenemang än",
+    "emptyBody": "Du har inte lagts till i något evenemang hos den här arrangören än.",
+    "changeEvent": "Byt evenemang",
+    "changeEventSub": "Växla till ett annat av dina evenemang",
+    "sectionHeading": "Evenemang",
     "role": {
       "official": "Funktionär",
       "participant": "Deltagare"

@@ -283,7 +283,7 @@ Incident postmortems live in `.claude/reference/lessons-learned.md`. These are t
 **npm**
 
 - Never run `npm audit fix --force`. It once silently downgraded Next.js 16 → 9.3.3 here. Plain `npm audit fix` is safe.
-- Tests fail with about 68 false errors (localStorage) on Node 26. Use Node 22 (`nvm use 22.16.0`).
+- Tests fail with about 68 false errors (localStorage) on Node 26. Use Node 22: run `nvm use` in the repo root, which reads `.nvmrc`.
 
 **Azure CLI / zsh**
 

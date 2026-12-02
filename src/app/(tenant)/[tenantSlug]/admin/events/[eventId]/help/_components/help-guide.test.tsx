@@ -67,7 +67,7 @@ describe('HelpGuide (B22)', () => {
   it('shows the guide and the glossary even when the guide is hidden on the dashboard', () => {
     render(<HelpGuide {...PROPS} hiddenOnDashboard />)
 
-    expect(screen.getByText('Kom igång med ditt event')).toBeInTheDocument()
+    expect(screen.getByText('Kom igång med ditt evenemang')).toBeInTheDocument()
     expect(screen.getByText('Etapp')).toBeInTheDocument()
   })
 

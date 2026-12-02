@@ -73,7 +73,7 @@ describe('AdminOnboardingGuide', () => {
   it('renders labels from the selected locale instead of translation keys', () => {
     render(<AdminOnboardingGuide {...PROPS} />)
 
-    expect(screen.getByText('Kom igång med ditt event')).toBeInTheDocument()
+    expect(screen.getByText('Kom igång med ditt evenemang')).toBeInTheDocument()
     expect(screen.getByText('Evenemangsinställningar')).toBeInTheDocument()
     expect(screen.getByText('Etapp')).toBeInTheDocument()
     expect(screen.queryByText('onboardingGuide.title')).toBeNull()
@@ -115,7 +115,7 @@ describe('AdminOnboardingGuide', () => {
   it('points the publish step at the dashboard publish section by full path', () => {
     render(<AdminOnboardingGuide {...PROPS} />)
 
-    expect(screen.getByRole('link', { name: 'Publicera eventet' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Publicera evenemanget' })).toHaveAttribute(
       'href',
       '/viadal/admin/events/event-1/dashboard#publish-status'
     )
