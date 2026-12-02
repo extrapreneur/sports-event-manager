@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
-import { TenantList } from './_components/tenant-list'
+import { TenantList } from '../_components/tenant-list'
 import { checkReadCeiling } from '@/lib/db/bounded-read'
 import { readAllTenantSmsUsage } from '@/lib/sms/cap'
 

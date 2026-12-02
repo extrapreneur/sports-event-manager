@@ -31,7 +31,7 @@ vi.mock('next/navigation', () => ({
   }),
 }))
 
-vi.mock('./_components/tenant-list', () => ({
+vi.mock('../_components/tenant-list', () => ({
   TenantList: (props: unknown) => ({ type: 'TenantList', props }),
 }))
 

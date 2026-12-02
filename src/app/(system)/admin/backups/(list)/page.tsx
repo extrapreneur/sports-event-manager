@@ -6,9 +6,9 @@ import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { listRestorePreviews } from '@/lib/backup/restore-previews'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { StatusCard } from '../health/_components/status-card'
-import { relativeTime } from '../health/_lib/relative-time'
-import { RestorePreviewsCard, type PreviewRow } from './_components/restore-previews-card'
+import { StatusCard } from '../../health/_components/status-card'
+import { relativeTime } from '../../health/_lib/relative-time'
+import { RestorePreviewsCard, type PreviewRow } from '../_components/restore-previews-card'
 
 // N25 step 1 (SYS-04): which weekly prod backups exist to restore from.
 //
