@@ -52,6 +52,7 @@ interface Props {
 }
 
 const COLLAPSE_STORAGE_KEY = 'admin-sidebar-collapsed'
+const SUPPORT_COLLAPSED_STORAGE_KEY = 'admin-support-menu-collapsed'
 
 export function SidebarNav({
   tenantSlug,
@@ -92,10 +93,11 @@ export function SidebarNav({
   const eventBase = `admin/events/${eventId}`
 
   // N67: the support items (Account, Help and guide, Official view, System
-  // admin, Log out) fold into one row. Used now and then, so they start
-  // collapsed on every page load — no storage, decided with Peter. Only
-  // Account and Help live inside this admin area, so only they can be the
-  // current page; the other three leave it.
+  // admin, Log out) fold into one row. Open until the admin folds it away, so
+  // a new admin finds Account and Help without hunting; after that the last
+  // choice sticks, per device (localStorage). Only Account and Help live
+  // inside this admin area, so only they can be the current page; the other
+  // three leave it.
   const supportGroupId = useId()
   const isUnder = (segment: string) => {
     const href = `/${tenantSlug}/${segment}`
@@ -123,6 +125,33 @@ export function SidebarNav({
   if (supportActive !== prevSupportActive) {
     setPrevSupportActive(supportActive)
     if (supportActive) setSupportOpen(true)
+  }
+
+  // The stored choice is only readable after mount (see the rail's collapse
+  // effect above), so the server renders it closed and a first-time admin
+  // sees it open a moment later. Flashing open for a new admin beats
+  // flashing open-then-closed for every returning admin who folded it away.
+  useEffect(() => {
+    let collapsedBefore = false
+    try {
+      collapsedBefore = localStorage.getItem(SUPPORT_COLLAPSED_STORAGE_KEY) === 'true'
+    } catch {
+      // Blocked storage (private mode): treat as never folded away.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!collapsedBefore) setSupportOpen(true)
+  }, [])
+
+  function toggleSupport() {
+    setSupportOpen((open) => {
+      const next = !open
+      try {
+        localStorage.setItem(SUPPORT_COLLAPSED_STORAGE_KEY, String(!next))
+      } catch {
+        // Not remembered, but the toggle itself still works.
+      }
+      return next
+    })
   }
   const navItems: {
     segment: string
@@ -311,7 +340,7 @@ export function SidebarNav({
             the group in place like the full-width header does. */}
         <button
           type="button"
-          onClick={() => setSupportOpen((open) => !open)}
+          onClick={toggleSupport}
           aria-expanded={supportOpen}
           // The rail and the drawer each render this group, so the id carries
           // which one — two elements must not share it.
@@ -321,7 +350,10 @@ export function SidebarNav({
           className={`flex w-full items-center gap-3 px-6 text-left transition-colors ${
             opts.isCollapsed
               ? 'justify-center px-0 py-2.5 text-ink-soft hover:bg-gray-50 hover:text-ink'
-              : 'pb-1 pt-3 text-ink-faint hover:text-ink'
+              : // Closed, it is the last thing in the rail: even padding so the
+                // label sits centred in the band. Open, pb-1 keeps the header
+                // tight to the items it heads, like "Other organisations".
+                `pt-3 ${supportOpen ? 'pb-1' : 'pb-2'} text-ink-faint hover:text-ink`
           }`}
         >
           {opts.isCollapsed ? (

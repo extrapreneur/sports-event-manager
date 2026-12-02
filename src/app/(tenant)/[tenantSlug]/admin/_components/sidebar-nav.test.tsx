@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { SidebarNav } from './sidebar-nav'
@@ -60,8 +60,17 @@ function groupRows() {
   return Array.from(group.querySelectorAll('a, button')).map((el) => el.textContent)
 }
 
+const SUPPORT_KEY = 'admin-support-menu-collapsed'
+
 describe('SidebarNav support group (N67)', () => {
-  it('starts collapsed on an ordinary page', () => {
+  // A returning admin who has folded the group away; first-time behaviour has
+  // its own block below.
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem(SUPPORT_KEY, 'true')
+  })
+
+  it('starts collapsed on an ordinary page once folded away', () => {
     renderNav('/seed-klubben/admin/events/e1/dashboard')
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('link', { name: 'navigation.account' })).toBeNull()
@@ -144,6 +153,32 @@ describe('SidebarNav support group (N67)', () => {
         otherTenants={[]}
       />
     )
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+  })
+})
+
+describe('SidebarNav support group, first time', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('starts expanded when the admin has never folded it away', () => {
+    renderNav('/seed-klubben/admin/events/e1/dashboard')
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('link', { name: 'navigation.account' })).toBeInTheDocument()
+  })
+
+  it('remembers the choice across page loads', () => {
+    const first = renderNav('/seed-klubben/admin/events/e1/dashboard')
+    fireEvent.click(toggle())
+    expect(localStorage.getItem(SUPPORT_KEY)).toBe('true')
+    first.unmount()
+
+    const second = renderNav('/seed-klubben/admin/events/e1/dashboard')
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle())
+    expect(localStorage.getItem(SUPPORT_KEY)).toBe('false')
+    second.unmount()
+
+    renderNav('/seed-klubben/admin/events/e1/dashboard')
     expect(toggle()).toHaveAttribute('aria-expanded', 'true')
   })
 })
