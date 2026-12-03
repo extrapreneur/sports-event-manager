@@ -30,7 +30,7 @@ Top three actions, in order:
 | H2  | High     | `confirm_official_invite` callable without login, trusts `p_user_id`   | Fixed (B30, #465)       |
 | H3  | High     | Root cause of H1/H2: `revoke ... from public` does not close functions | Fixed (B32, #467)       |
 | M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Fixed (B33, #469, #470) |
-| M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Open (B34)              |
+| M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Fixed (B34, #476)       |
 | M3  | Medium   | Other vulnerable dependencies (sharp, axios, follow-redirects, zod)    | sharp fixed in B31; B35 |
 | L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Open (B36)              |
 | L2  | Low      | `pg_net` in `public` schema (already evaluated, accepted)              | Accepted                |
@@ -196,7 +196,10 @@ remove.
 **Fix:** `alter function ... set search_path = ''` (schema-qualify references)
 or `= public`, in one migration.
 
-**Status:** open, B34. Still listed by the prod advisor on 2026-12-02.
+**Status:** fixed in B34 (#476, migration `20261203095727`), in prod on
+2026-12-03. All five use `search_path = public`; the migration fails the push
+if any function in `public` is left without a fixed `search_path`. The prod
+advisor no longer lists `function_search_path_mutable`.
 
 ### M3 — other vulnerable dependencies
 
