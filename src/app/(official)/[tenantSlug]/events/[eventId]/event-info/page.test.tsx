@@ -39,7 +39,10 @@ vi.mock('@/lib/i18n/server', () => ({
 }))
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
-const PARAMS = Promise.resolve({ tenantSlug: 'viadal', eventId: 'event-1' })
+const PARAMS = Promise.resolve({
+  tenantSlug: 'viadal',
+  eventId: '11111111-1111-4111-8111-111111111111',
+})
 
 function mockUser(userId: string | null) {
   vi.mocked(getCurrentUser).mockResolvedValue((userId ? { id: userId } : null) as never)
@@ -101,7 +104,7 @@ describe('EventInfoPage', () => {
 
     expect(rpc).toHaveBeenCalledWith('get_event_info_cached', {
       p_tenant_id: TENANT_ID,
-      p_event_id: 'event-1',
+      p_event_id: '11111111-1111-4111-8111-111111111111',
     })
   })
 
