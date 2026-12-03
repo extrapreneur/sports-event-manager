@@ -160,6 +160,18 @@ describe('DashboardPage', () => {
     expect(getAdminTenant).toHaveBeenCalledWith('viadal')
   })
 
+  // The layout 404s a malformed id too, but Next renders the page alongside
+  // it, so without its own check the page sends 'not-a-uuid' to Postgres and
+  // the 22P02 lands in Sentry as an unhandled error.
+  it('calls notFound for a malformed event id without reaching the database', async () => {
+    const rpc = mockDashboardRpc({ data: dashboardPayload(), error: null })
+
+    await expect(
+      DashboardPage({ params: Promise.resolve({ tenantSlug: 'viadal', eventId: 'not-a-uuid' }) })
+    ).rejects.toThrow('NEXT_NOT_FOUND')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it('reads the dashboard summary via the cached RPC scoped by tenant and event', async () => {
     const rpc = mockDashboardRpc({ data: dashboardPayload(), error: null })
 
