@@ -68,7 +68,10 @@ function findByType(node: unknown, target: unknown): { props: Record<string, unk
 }
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
-const PARAMS = Promise.resolve({ tenantSlug: 'viadal', eventId: 'event-1' })
+const PARAMS = Promise.resolve({
+  tenantSlug: 'viadal',
+  eventId: '11111111-1111-4111-8111-111111111111',
+})
 
 // Fixed so the "default to today" branch is deterministic. 2026-08-12 is a
 // day present in DAY_ROWS below; 2026-08-13 is the other.
@@ -375,7 +378,7 @@ describe('SchedulePage', () => {
       expect(eqCalls).toContainEqual(['tenant_id', TENANT_ID])
       expect(eqCalls).toContainEqual(['status', 'assigned'])
       // N23: the official's shifts in this event only.
-      expect(eqCalls).toContainEqual(['event_id', 'event-1'])
+      expect(eqCalls).toContainEqual(['event_id', '11111111-1111-4111-8111-111111111111'])
       expect(eqCalls.length).toBe(4)
     }
   })

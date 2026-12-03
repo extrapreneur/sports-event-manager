@@ -46,7 +46,10 @@ function chain(result: unknown) {
 }
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
-const PARAMS = Promise.resolve({ tenantSlug: 'viadal', eventId: 'event-1' })
+const PARAMS = Promise.resolve({
+  tenantSlug: 'viadal',
+  eventId: '11111111-1111-4111-8111-111111111111',
+})
 const NO_SEARCH = Promise.resolve({})
 
 function search(page: string) {

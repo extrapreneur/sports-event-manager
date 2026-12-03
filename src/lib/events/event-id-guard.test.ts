@@ -2,13 +2,18 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
-// B38: Next renders a page alongside its layouts, so the [eventId] layout's
+// B38: Next renders a page alongside its layouts, so an [eventId] layout's
 // notFound() for a malformed id does not stop the page below it from sending
 // that id to Postgres. The 22P02 that comes back is an unhandled error in
-// Sentry. Every page under this segment therefore checks the id itself,
+// Sentry. Every page under these segments therefore checks the id itself,
 // before it queries. This scan keeps a new page from forgetting it.
 
-const ROOT = __dirname
+const APP = join(__dirname, '../../app')
+
+const ROOTS = [
+  '(tenant)/[tenantSlug]/admin/events/[eventId]',
+  '(official)/[tenantSlug]/events/[eventId]',
+]
 
 function findPages(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -18,14 +23,14 @@ function findPages(dir: string): string[] {
   })
 }
 
-const pages = findPages(ROOT)
+describe.each(ROOTS)('%s pages check the event id before querying (B38)', (root) => {
+  const pages = findPages(join(APP, root))
 
-describe('admin/events/[eventId] pages check the event id before querying (B38)', () => {
   it('finds the pages to check', () => {
-    expect(pages.length).toBeGreaterThan(5)
+    expect(pages.length).toBeGreaterThan(0)
   })
 
-  it.each(pages.map((p) => [relative(ROOT, p), p]))('%s', (_name, path) => {
+  it.each(pages.map((p) => [relative(join(APP, root), p), p]))('%s', (_name, path) => {
     const source = readFileSync(path, 'utf8')
 
     expect(source).toMatch(/if \(!isEventId\(eventId\)\) notFound\(\)/)

@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/event-id'
 import Link from 'next/link'
 import { Bell, Calendar, ChevronRight, Info, User, type LucideIcon } from 'lucide-react'
 import { unstable_cache } from 'next/cache'
@@ -50,6 +51,8 @@ function NavCard({
 
 export default async function OfficialHomePage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const t = await getServerTranslation(await getUserLanguage(), 'official')
 
   const supabase = await createSupabaseServerClient()

@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/event-id'
 import { Info } from 'lucide-react'
 import { getCurrentUser, getOfficialTenant } from '@/lib/auth/tenant'
 import { getServerTranslation } from '@/lib/i18n/server'
@@ -17,6 +18,8 @@ interface Props {
 
 export default async function EventInfoPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const language = await getUserLanguage()
   const t = await getServerTranslation(language, 'official')
 
