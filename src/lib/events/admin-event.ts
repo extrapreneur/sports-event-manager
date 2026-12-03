@@ -5,6 +5,15 @@ import { getAdminTenant } from '@/lib/auth/tenant'
 
 const eventIdSchema = z.string().uuid()
 
+// Whether a URL segment can be an event id at all. A page beneath
+// admin/events/[eventId] must check this itself before it queries: Next
+// renders the page alongside the layout, so the layout's notFound() does not
+// stop the page from sending 'not-a-uuid' to Postgres, and the 22P02 that
+// comes back surfaces in Sentry as an unhandled error.
+export function isEventId(value: string): boolean {
+  return eventIdSchema.safeParse(value).success
+}
+
 export type AdminEvent = {
   id: string
   tenant_id: string
@@ -22,7 +31,7 @@ export type AdminEvent = {
 // in one layer is enough. Memoised per render pass like getAdminTenant.
 export const getAdminEvent = cache(
   async (tenantSlug: string, eventId: string): Promise<AdminEvent | null> => {
-    if (!eventIdSchema.safeParse(eventId).success) return null
+    if (!isEventId(eventId)) return null
 
     const tenant = await getAdminTenant(tenantSlug)
     if (!tenant) return null
