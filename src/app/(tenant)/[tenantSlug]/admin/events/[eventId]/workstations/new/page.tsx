@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import WorkstationForm from './_components/workstation-form'
@@ -10,6 +11,8 @@ interface Props {
 
 export default async function NewWorkstationPage({ params, searchParams }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const { stageId: preselectedStageId } = await searchParams
 
   const supabase = await createSupabaseServerClient()

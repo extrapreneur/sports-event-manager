@@ -1,4 +1,6 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
+import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import WorkstationEditForm from './_components/workstation-edit-form'
@@ -9,6 +11,10 @@ interface Props {
 
 export default async function EditWorkstationPage({ params }: Props) {
   const { tenantSlug, eventId, workstationId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
+  // Same for the work area id: a malformed one would reach .single() as a 22P02.
+  if (!z.string().uuid().safeParse(workstationId).success) notFound()
 
   const supabase = await createSupabaseServerClient()
   const user = await getCurrentUser()
