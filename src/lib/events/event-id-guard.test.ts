@@ -13,6 +13,7 @@ const APP = join(__dirname, '../../app')
 const ROOTS = [
   '(tenant)/[tenantSlug]/admin/events/[eventId]',
   '(official)/[tenantSlug]/events/[eventId]',
+  '(participant)/[tenantSlug]/participant/events/[eventId]',
 ]
 
 function findPages(dir: string): string[] {

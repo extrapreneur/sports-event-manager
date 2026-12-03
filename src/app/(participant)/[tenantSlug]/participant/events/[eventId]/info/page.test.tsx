@@ -28,7 +28,7 @@ vi.mock('@/lib/i18n/server', () => ({
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
 
-function params(eventId = 'event-1') {
+function params(eventId = '11111111-1111-4111-8111-111111111111') {
   return Promise.resolve({ tenantSlug: 'viadal', eventId })
 }
 
@@ -40,7 +40,7 @@ function mockParticipant(tier = 'premium') {
     color_palette: 'default',
     tier,
     is_active: true,
-    entries: [{ participantId: 'p1', eventId: 'event-1' }],
+    entries: [{ participantId: 'p1', eventId: '11111111-1111-4111-8111-111111111111' }],
   })
 }
 

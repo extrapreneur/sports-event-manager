@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/event-id'
 import { getCurrentUser, getParticipantTenant } from '@/lib/auth/tenant'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
@@ -22,6 +23,10 @@ interface Props {
 // which is where officials' work areas live.
 export default async function ParticipantEventInfoPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the entries check below already stops a malformed id before any
+  // query, but every [eventId] page checks the id first (event-id-guard.test.ts),
+  // so a later reordering here cannot reopen the 22P02.
+  if (!isEventId(eventId)) notFound()
   const language = await getUserLanguage()
   const t = await getServerTranslation(language, 'official')
 
