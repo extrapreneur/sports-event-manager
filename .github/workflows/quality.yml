@@ -118,13 +118,13 @@ jobs:
           version: 2.116.0
 
       # Linux hands out ephemeral ports from 32768-60999 by default, which
-      # contains every port the Supabase stack binds (54321-54324). An
-      # outbound connection made while Docker pulls images can be given one
-      # of them as its local port, and `supabase start` then fails with
-      # "failed to bind host port ... address already in use". Seen
-      # 2026-11-10 (54324), 2026-12-01 (54322) and 2026-12-03 (54324), each
-      # on a fresh ubuntu-latest runner. Ending the range below 54321 keeps
-      # them apart.
+      # contains every port the Supabase stack binds (54321-54324 and 54327
+      # here; config.toml uses 54320-54329). An outbound connection made
+      # while Docker pulls images can be given one of them as its local
+      # port, and `supabase start` then fails with "failed to bind host port
+      # ... address already in use". Seen 2026-11-10 (54324), 2026-12-01
+      # (54322) and 2026-12-03 (54324), each on a fresh ubuntu-latest runner.
+      # Ending the range at 49999 keeps the whole 54320-54329 block clear.
       - name: Keep ephemeral ports clear of the Supabase stack
         run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
 
