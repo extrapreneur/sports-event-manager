@@ -1,9 +1,29 @@
 import type { NextConfig } from 'next'
 import path from 'path'
 import { withSentryConfig } from '@sentry/nextjs'
+import { buildSecurityHeaders } from './src/lib/security/headers'
 
 const nextConfig: NextConfig = {
   output: 'standalone', // required for Docker
+  // X-Powered-By only advertises the framework and version to scanners.
+  poweredByHeader: false,
+  // B33: security headers on every response, including static files, sw.js
+  // and the manifest, which src/proxy.ts never sees. See the module for what
+  // each header is for and why the CSP is still Report-Only.
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: buildSecurityHeaders({
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+          sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+          sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+          isDev: process.env.NODE_ENV === 'development',
+          enforceCsp: false,
+        }),
+      },
+    ]
+  },
   // Pin the workspace root — an unrelated package-lock.json in a parent
   // directory (outside this repo) otherwise makes Next.js infer the wrong root.
   turbopack: {
