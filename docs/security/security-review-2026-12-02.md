@@ -20,7 +20,7 @@ Top three actions, in order:
    app only calls through the service role, starting with
    `get_user_id_by_phone` and `confirm_official_invite` (H1, H2). **Done**,
    together with the root cause (H3).
-3. Add security response headers (M1). Open, B33.
+3. Add security response headers (M1). **Done** (B33).
 
 | ID  | Severity | Finding                                                                | Status                  |
 | --- | -------- | ---------------------------------------------------------------------- | ----------------------- |
@@ -29,7 +29,7 @@ Top three actions, in order:
 | H1  | High     | `get_user_id_by_phone` callable without login — phone → user id lookup | Fixed (B30, #465)       |
 | H2  | High     | `confirm_official_invite` callable without login, trusts `p_user_id`   | Fixed (B30, #465)       |
 | H3  | High     | Root cause of H1/H2: `revoke ... from public` does not close functions | Fixed (B32, #467)       |
-| M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Open (B33)              |
+| M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Fixed (B33, #469, #470) |
 | M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Open (B34)              |
 | M3  | Medium   | Other vulnerable dependencies (sharp, axios, follow-redirects, zod)    | sharp fixed in B31; B35 |
 | L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Open (B36)              |
@@ -178,7 +178,10 @@ Neither `next.config.ts` nor `src/proxy.ts` sets any security headers. Missing:
 `Content-Security-Policy-Report-Only` first: HeroUI inline styles, the Sentry
 tunnel, Supabase and the tournament app origin all need allowing.
 
-**Status:** open, B33.
+**Status:** fixed in B33 and enforced in prod on 2026-12-03. #469 added all
+headers with the CSP as Report-Only; #470 enforced it after a clean prod
+walkthrough. The CSP is static (no nonce), so scripts still need
+`'unsafe-inline'`; a nonce-based policy is a possible follow-up.
 
 ### M2 — mutable `search_path` on SECURITY DEFINER functions
 
