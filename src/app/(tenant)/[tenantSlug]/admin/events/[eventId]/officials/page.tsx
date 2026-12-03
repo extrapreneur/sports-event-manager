@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import OfficialsList from './_components/officials-list'
@@ -21,6 +22,8 @@ const OFFICIALS_CEILING = 500
 
 export default async function OfficialsPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
 
   const supabase = await createSupabaseServerClient()
   const user = await getCurrentUser()

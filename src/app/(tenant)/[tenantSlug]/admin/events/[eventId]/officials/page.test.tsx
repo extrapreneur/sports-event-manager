@@ -82,7 +82,10 @@ function findByType(node: unknown, target: unknown): { props: Record<string, unk
 }
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
-const PARAMS = Promise.resolve({ tenantSlug: 'viadal', eventId: 'event-1' })
+const PARAMS = Promise.resolve({
+  tenantSlug: 'viadal',
+  eventId: '11111111-1111-4111-8111-111111111111',
+})
 
 function mockServerClient(userId: string | null, tenant: unknown, officialsResult?: unknown) {
   let officialsCalls = 0
@@ -156,7 +159,7 @@ describe('OfficialsPage', () => {
     expect(list!.props).toEqual({
       tenantSlug: 'viadal',
       tenantId: TENANT_ID,
-      eventId: 'event-1',
+      eventId: '11111111-1111-4111-8111-111111111111',
       officials,
       currentUserId: 'user-1',
       candidates: [],

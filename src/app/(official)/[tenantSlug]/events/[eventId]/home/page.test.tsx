@@ -50,7 +50,10 @@ function chain(result: unknown) {
 }
 
 const TENANT_ID = '11111111-1111-1111-1111-111111111111'
-const PARAMS = Promise.resolve({ tenantSlug: 'viadal', eventId: 'event-1' })
+const PARAMS = Promise.resolve({
+  tenantSlug: 'viadal',
+  eventId: '11111111-1111-4111-8111-111111111111',
+})
 
 function mockUser(userId: string | null, fromMock: ReturnType<typeof vi.fn> = vi.fn()) {
   vi.mocked(getCurrentUser).mockResolvedValue((userId ? { id: userId } : null) as never)
@@ -181,7 +184,7 @@ describe('OfficialHomePage', () => {
       const flat = JSON.stringify(await OfficialHomePage({ params: PARAMS }))
 
       expect(flat.includes('home.breaks')).toBe(shown)
-      expect(flat.includes('/events/event-1/tournaments')).toBe(false)
+      expect(flat.includes('/events/11111111-1111-4111-8111-111111111111/tournaments')).toBe(false)
       vi.unstubAllEnvs()
     }
   )
