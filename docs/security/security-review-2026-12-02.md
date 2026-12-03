@@ -32,7 +32,7 @@ Top three actions, in order:
 | M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Fixed (B33, #469, #470) |
 | M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Fixed (B34, #476)       |
 | M3  | Medium   | Other vulnerable dependencies (sharp, axios, follow-redirects, zod)    | sharp fixed in B31; B35 |
-| L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Open (B36)              |
+| L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Fixed (B36, #478)       |
 | L2  | Low      | `pg_net` in `public` schema (already evaluated, accepted)              | Accepted                |
 | L3  | Info     | RLS enabled without policies on 3 tables (intended deny-all)           | Intended                |
 | L4  | Info     | Leaked-password protection off (irrelevant: phone OTP only)            | No action               |
@@ -220,7 +220,9 @@ advisor no longer lists `function_search_path_mutable`.
   `api/cron/gdpr-warning` compare `Authorization` with `!==`. The engine route
   already uses `timingSafeEqual`; extract that into a shared helper and use it
   in all three. Remote timing attacks on this are hard, so this is consistency.
-  Open, B36.
+  Fixed in B36 (#478), in prod on 2026-12-03: all three routes use
+  `hasBearerSecret` from `src/lib/auth/bearer-secret.ts`, and the sms-worker
+  cron kept returning 200 after the deploy.
 - **L2 — `pg_net` in `public`.** Evaluated and dropped earlier: the `postgres`
   role already has `extensions` on its search path in prod. No action.
 - **L3 — RLS without policies** on `rate_limit_hits`, `sms_cap_warnings`,
