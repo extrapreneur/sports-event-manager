@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import TasksList from './_components/tasks-list'
@@ -13,6 +14,8 @@ interface Props {
 // uncached — an admin must see their own save on the very next render.
 export default async function TasksPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
 
   const user = await getCurrentUser()
   if (!user) redirect('/login')

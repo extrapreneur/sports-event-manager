@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import { parsePageParam, pageRange, splitPage } from '@/lib/pagination'
@@ -15,6 +16,8 @@ const ANNOUNCEMENT_FIELDS =
 
 export default async function CommunicationPage({ params, searchParams }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const { page: pageParam } = await searchParams
   const page = parsePageParam(pageParam)
 

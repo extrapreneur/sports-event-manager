@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import { getCurrentStage } from '@/lib/scheduling/grid-logic'
@@ -91,6 +92,8 @@ export async function fetchUnavailabilityForDay(
 
 export default async function SchedulingPage({ params, searchParams }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
 
   const supabase = await createSupabaseServerClient()
   const user = await getCurrentUser()
