@@ -1,4 +1,5 @@
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/admin-event'
 import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import WorkstationsList from '../_components/workstations-list'
@@ -28,6 +29,8 @@ interface AdminWorkstationsCached {
 
 export default async function WorkstationsPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
 
   const user = await getCurrentUser()
 

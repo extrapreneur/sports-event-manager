@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Bell } from 'lucide-react'
 import { redirect, notFound } from 'next/navigation'
+import { isEventId } from '@/lib/events/event-id'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getOfficialTenant } from '@/lib/auth/tenant'
 import { getServerTranslation } from '@/lib/i18n/server'
@@ -17,6 +18,8 @@ interface Props {
 
 export default async function AnnouncementsPage({ params, searchParams }: Props) {
   const { tenantSlug, eventId } = await params
+  // B38: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const { page: pageParam } = await searchParams
   const page = parsePageParam(pageParam)
   const language = await getUserLanguage()
