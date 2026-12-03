@@ -9,6 +9,7 @@ import { recordSmsUsage } from '@/lib/sms/usage'
 import { readSmsCapStatus } from '@/lib/sms/cap'
 import { sendSmsCapWarnings } from '@/lib/sms/cap-warning'
 import { resolveSmsSender } from '@/lib/sms/sender'
+import { hasBearerSecret } from '@/lib/auth/bearer-secret'
 
 // PERF-04: triggered every minute by the sms-queue-worker-trigger pg_cron job
 // (migration 0030) via pg_net, same pattern as the gdpr-warning cron route.
@@ -21,9 +22,7 @@ const CONCURRENCY = 10
 const MAX_ATTEMPTS = 3
 
 export async function POST(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET
-  const authHeader = request.headers.get('Authorization')
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!hasBearerSecret(request.headers.get('Authorization'), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

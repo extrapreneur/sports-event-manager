@@ -1,8 +1,8 @@
-import { timingSafeEqual } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { logger } from '@/lib/logger'
+import { hasBearerSecret } from '@/lib/auth/bearer-secret'
 
 // ADR-0005 §6.2: the tournament engine's player list for one Viadal event —
 // the event's confirmed officials, as id, display name and profile picture
@@ -27,15 +27,7 @@ export const dynamic = 'force-dynamic'
 const eventIdSchema = z.string().uuid()
 
 function isEngine(request: NextRequest): boolean {
-  const secret = process.env.TOURNAMENT_ENGINE_SECRET
-  const header = request.headers.get('Authorization')
-  if (!secret || !header) return false
-  // Constant-time, so the response time does not reveal how much of a guess
-  // was right. timingSafeEqual needs equal lengths; a length mismatch is a
-  // plain no.
-  const expected = Buffer.from(`Bearer ${secret}`)
-  const actual = Buffer.from(header)
-  return expected.length === actual.length && timingSafeEqual(expected, actual)
+  return hasBearerSecret(request.headers.get('Authorization'), process.env.TOURNAMENT_ENGINE_SECRET)
 }
 
 export async function GET(
