@@ -117,8 +117,32 @@ jobs:
           # gate depends on — that flag only exists from v2.100.0 onward.
           version: 2.116.0
 
+      # Linux hands out ephemeral ports from 32768-60999 by default, which
+      # contains every port the Supabase stack binds (54321-54324 and 54327
+      # here; config.toml uses 54320-54329). An outbound connection made
+      # while Docker pulls images can be given one of them as its local
+      # port, and `supabase start` then fails with "failed to bind host port
+      # ... address already in use". Seen 2026-11-10 (54324), 2026-12-01
+      # (54322) and 2026-12-03 (54324), each on a fresh ubuntu-latest runner.
+      # Ending the range at 49999 keeps the whole 54320-54329 block clear.
+      - name: Keep ephemeral ports clear of the Supabase stack
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
+
       - name: Start local Supabase stack
-        run: supabase start
+        # One retry in case a port is still taken despite the step above.
+        # Images are cached by the first attempt, so the second one makes few
+        # outbound connections.
+        run: |
+          for attempt in 1 2; do
+            supabase start && exit 0
+            if [ "$attempt" = 2 ]; then
+              echo "::error::supabase start failed twice"
+              exit 1
+            fi
+            echo "::warning::supabase start attempt $attempt failed, stopping and retrying in 10s"
+            supabase stop --no-backup || true
+            sleep 10
+          done
 
       # N25 decision 4: every tenant table is classified restore / keep-live
       # in supabase/tenant-restore-tables.txt. Here because this job has a
@@ -262,6 +286,10 @@ jobs:
           # this is not `latest`.
           version: 2.116.0
 
+      # Same reason as in the integration job above.
+      - name: Keep ephemeral ports clear of the Supabase stack
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
+
       - name: Start local Supabase stack
         env:
           # config.toml reads the Twilio token through env() and `supabase
@@ -269,7 +297,18 @@ jobs:
           # seed numbers are intercepted by [auth.sms.test_otp] before Twilio
           # is ever called, which is what makes UI sign-in possible here.
           SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN: dummy
-        run: supabase start
+        # Same retry as in the integration job above.
+        run: |
+          for attempt in 1 2; do
+            supabase start && exit 0
+            if [ "$attempt" = 2 ]; then
+              echo "::error::supabase start failed twice"
+              exit 1
+            fi
+            echo "::warning::supabase start attempt $attempt failed, stopping and retrying in 10s"
+            supabase stop --no-backup || true
+            sleep 10
+          done
 
       # Same gate as the integration job: `supabase start` returns before
       # PostgREST will accept service-role queries, and globalSetup's very
