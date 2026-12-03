@@ -3,7 +3,12 @@ import * as Sentry from '@sentry/nextjs'
 // Covers src/proxy.ts, which runs on the edge runtime.
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.SENTRY_ENVIRONMENT ?? process.env.NODE_ENV,
+  // Every deployed image sets its environment explicitly (deploy-dev.yml and
+  // deploy-prod.yml, at build and at runtime), so a build without one is a
+  // laptop: the e2e suite's `npm run build && npm run start`, or a hand-run
+  // build. Falling back to NODE_ENV tagged those 'production' and put local
+  // test runs in the prod issue feed of the dev project.
+  environment: process.env.SENTRY_ENVIRONMENT ?? 'local',
   // Only built app images report. `next dev` on a laptop used to send to the
   // dev project under the same 'development' environment tag the Azure dev
   // deploy uses, burying real dev-environment errors under local compile

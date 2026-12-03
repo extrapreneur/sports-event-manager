@@ -4,6 +4,7 @@ import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { getAdminDashboardCached } from '@/lib/events/admin-dashboard-cached'
+import { isEventId } from '@/lib/events/admin-event'
 import {
   canPublish as tierAllowsPublishing,
   displayedEventStatus,
@@ -22,6 +23,8 @@ interface Props {
 // the dashboard itself. No dashboard data here beyond the guide's progress.
 export default async function HelpPage({ params }: Props) {
   const { tenantSlug, eventId } = await params
+  // See isEventId: the layout's 404 does not stop this page from querying.
+  if (!isEventId(eventId)) notFound()
   const language = await getUserLanguage()
   const t = await getServerTranslation(language, 'admin')
 

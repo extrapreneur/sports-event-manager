@@ -104,6 +104,15 @@ describe('HelpPage (B22)', () => {
     await expect(HelpPage({ params: PARAMS })).rejects.toThrow('NEXT_NOT_FOUND')
   })
 
+  it('calls notFound for a malformed event id without reaching the database', async () => {
+    const rpc = mockDashboardRpc({ event: EVENT, officials_confirmed: 0, race_stage_count: 0 })
+
+    await expect(
+      HelpPage({ params: Promise.resolve({ tenantSlug: 'viadal', eventId: 'not-a-uuid' }) })
+    ).rejects.toThrow('NEXT_NOT_FOUND')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it('calls notFound when the event does not exist', async () => {
     mockDashboardRpc({ event: null, officials_confirmed: 0, race_stage_count: 0 })
 
