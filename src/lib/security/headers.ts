@@ -13,10 +13,13 @@
  * here: framing, plugins, <base> hijacking, form posts and every connect/img
  * origin. Moving to a nonce is a separate step if it is ever wanted.
  *
- * WHY THE CSP IS REPORT-ONLY FOR NOW
- * A wrong directive breaks login or scheduling for everyone. Reports go to
- * Sentry (security endpoint derived from the DSN); once dev and prod are
- * quiet, flip `enforceCsp` to true.
+ * ROLLOUT AND THE enforceCsp SWITCH
+ * A wrong directive breaks login or scheduling for everyone, so the CSP
+ * first shipped as Report-Only (PR #469). Prod was walked through on
+ * 2026-12-03 with no reports in Sentry and nothing in the browser console,
+ * then enforced. Violations still report to Sentry (security endpoint
+ * derived from the DSN). When adding a new external origin, set
+ * `enforceCsp` back to false in next.config.ts to trial it if unsure.
  *
  * WHAT IS DELIBERATELY NOT SET
  * - Cross-Origin-Opener-Policy: the tournament app is opened with
@@ -110,8 +113,8 @@ export function buildSecurityHeaders(input: SecurityHeaderInput): Header[] {
       value: buildCsp(input),
     },
     // Browsers ignore frame-ancestors in a Report-Only policy, so this is
-    // what actually stops clickjacking until the CSP is enforced. Kept after
-    // that too, for browsers without CSP level 2.
+    // what stops clickjacking whenever the CSP is not enforced. Also covers
+    // browsers without CSP level 2.
     { key: 'X-Frame-Options', value: 'DENY' },
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

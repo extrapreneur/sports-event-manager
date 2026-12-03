@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // B33: security headers on every response, including static files, sw.js
   // and the manifest, which src/proxy.ts never sees. See the module for what
-  // each header is for and why the CSP is still Report-Only.
+  // each header is for and how the CSP was rolled out.
   async headers() {
     return [
       {
@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
           sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
           sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
           isDev: process.env.NODE_ENV === 'development',
-          enforceCsp: false,
+          enforceCsp: true,
         }),
       },
     ]
