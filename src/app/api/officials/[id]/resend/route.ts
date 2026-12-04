@@ -19,7 +19,7 @@ import { getServerTranslation } from '@/lib/i18n/server'
 import { buildAppLink, hasUsableAppOrigin } from '@/lib/sms/app-link'
 
 const resendSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
 })
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

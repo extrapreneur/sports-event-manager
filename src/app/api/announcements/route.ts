@@ -11,11 +11,11 @@ import { sendAnnouncementPush } from '@/lib/push/send'
 import { isParticipantSideOpen } from '@/lib/events/participant-side'
 
 const publishSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   // N23: the event whose officials or participants receive it. Optional only
   // for clients loaded before the event moved into the URL; see
   // resolveRequestEventId.
-  eventId: z.string().uuid().optional(),
+  eventId: z.guid().optional(),
   channel: z.enum(['officials', 'participants']),
   body: z.string().min(1).max(1600),
 })

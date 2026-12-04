@@ -12,7 +12,7 @@ import { translateActionError as tError } from '@/lib/actions/action-error'
 import { removeParticipantAvatar } from '@/lib/participants/participant-avatar'
 import { adminEventRoutePattern, participantPath } from '@/lib/events/paths'
 
-const eventIdSchema = z.string().uuid()
+const eventIdSchema = z.guid()
 
 export interface LeaveEventResult {
   /** Already translated; safe to render. */

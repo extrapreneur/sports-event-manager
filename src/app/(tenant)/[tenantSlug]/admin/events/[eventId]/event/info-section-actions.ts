@@ -35,11 +35,11 @@ export interface InfoSectionResult {
 }
 
 const idsSchema = z.object({
-  tenantId: z.string().uuid(),
-  eventId: z.string().uuid(),
+  tenantId: z.guid(),
+  eventId: z.guid(),
 })
 
-const sectionIdSchema = z.string().uuid()
+const sectionIdSchema = z.guid()
 
 function str(formData: FormData, key: string): string {
   const v = formData.get(key)
@@ -273,7 +273,7 @@ export async function reorderInfoSections(
   if (!user) redirect('/login')
 
   const ids = idsSchema.safeParse({ tenantId, eventId })
-  const order = z.array(z.string().uuid()).max(200).safeParse(orderedIds)
+  const order = z.array(z.guid()).max(200).safeParse(orderedIds)
   if (!ids.success || !order.success) {
     logger.warn('reorderInfoSections: invalid input')
     return { error: await tError('actionErrors.missingTenantOrEvent') }

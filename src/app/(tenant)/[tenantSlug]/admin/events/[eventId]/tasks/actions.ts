@@ -17,7 +17,7 @@ import { wallClockToIso } from '@/lib/tasks/time'
 // set_task_done (the list's tick) writes the flag together with its audit row. Delete is a plain
 // DELETE under tenant_admin_manage_tasks, like deleting a work area.
 
-const uuidSchema = z.string().uuid()
+const uuidSchema = z.guid()
 const wallClockSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
 const paletteNameSchema = z.enum(WORK_AREA_COLORS.map((c) => c.name) as [string, ...string[]])
 

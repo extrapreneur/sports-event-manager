@@ -16,7 +16,7 @@ import { logQueryError } from '@/lib/db/query-error'
 // this handler only has to authenticate.
 
 const schema = z.object({
-  eventId: z.string().uuid(),
+  eventId: z.guid(),
 })
 
 async function requireUser(op: string) {

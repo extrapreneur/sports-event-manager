@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { logger } from '@/lib/logger'
 
-const uuid = z.string().uuid()
+const uuid = z.guid()
 
 // The reasons claim_participant (migration 20261106120000) refuses, each its
 // own P0001 message. Anything else is 'failed'.

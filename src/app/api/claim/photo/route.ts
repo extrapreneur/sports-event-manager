@@ -20,8 +20,8 @@ import {
 // (see participant-avatar.ts for why there is no self-update policy).
 
 const fieldsSchema = z.object({
-  token: z.string().uuid(),
-  participantId: z.string().uuid(),
+  token: z.guid(),
+  participantId: z.guid(),
 })
 
 const OP = 'POST /api/claim/photo'

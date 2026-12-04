@@ -26,10 +26,10 @@ import type { Official } from '@/types/app'
 const PHONE_COUNTRY_CODES = PHONE_COUNTRIES.map((c) => c.code)
 
 const inviteSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   // N23: the event the official is invited into. Optional only for clients
   // loaded before the event moved into the URL; see resolveRequestEventId.
-  eventId: z.string().uuid().optional(),
+  eventId: z.guid().optional(),
   name: z.string().min(1),
   phone: z.string().min(1),
   phoneCountry: z.enum(PHONE_COUNTRY_CODES as [string, ...string[]]),

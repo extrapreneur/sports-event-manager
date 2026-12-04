@@ -12,12 +12,12 @@ import { COPY_OPTIONS, type CopyOption } from '@/lib/events/copy-options'
 
 const inputSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  sourceEventId: z.string().uuid().nullable(),
+  sourceEventId: z.guid().nullable(),
   copy: z
     .object(Object.fromEntries(COPY_OPTIONS.map((key) => [key, z.boolean().optional()])))
     .strict(),
   // Source stage id -> the copied stage's new date.
-  stageDates: z.record(z.string().uuid(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  stageDates: z.record(z.guid(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
 })
 
 export interface CreateEventInput {

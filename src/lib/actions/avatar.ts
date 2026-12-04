@@ -11,7 +11,7 @@ import { officialHomeCacheTag } from '@/lib/cache/tags'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 
-const uuidSchema = z.string().uuid()
+const uuidSchema = z.guid()
 
 // Must stay UNDER Next.js's default 1 MB Server Action body cap. Above that
 // the request is rejected by the framework with a 413 before this action

@@ -30,7 +30,7 @@ function normaliseTodos(todos: TodoInput[]): TodoInput[] {
     .filter((t) => t.instruction_text.length > 0)
 }
 
-const tenantIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
 
 // The column has a CHECK constraint on the same list, so an invalid name would
 // be rejected by the database anyway — but as a 23514 the admin sees as a

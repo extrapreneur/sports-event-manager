@@ -9,11 +9,11 @@ import { z } from 'zod'
 import { logQueryError } from '@/lib/db/query-error'
 
 const deleteSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   // N23: the event the admin is removing the official from. Optional only so
   // a client deployed before it keeps working; without it the official
   // leaves the tenant, as Remove always did.
-  eventId: z.string().uuid().optional(),
+  eventId: z.guid().optional(),
 })
 
 export async function DELETE(

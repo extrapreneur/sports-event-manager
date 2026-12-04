@@ -24,7 +24,7 @@ import { logger } from '@/lib/logger'
 // The tenant is named by slug, as in the official's URL; the event by id.
 const requestSchema = z.object({
   tenantSlug: z.string().min(1).max(100),
-  eventId: z.string().uuid(),
+  eventId: z.guid(),
 })
 
 export async function POST(request: NextRequest) {

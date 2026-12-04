@@ -18,8 +18,8 @@ import { adminEventRoutePattern } from '@/lib/events/paths'
 import { resolveRequestEventId } from '@/lib/events/request-event'
 import { removeParticipantAvatar } from '@/lib/participants/participant-avatar'
 
-const tenantIdSchema = z.string().uuid()
-const stageIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
+const stageIdSchema = z.guid()
 
 /**
  * Access check shared by every action here.
@@ -326,7 +326,7 @@ export async function addParticipant(input: {
   return {}
 }
 
-const participantIdSchema = z.string().uuid()
+const participantIdSchema = z.guid()
 
 export interface ParticipantRowActionResult {
   error?: string
@@ -624,7 +624,7 @@ export async function keepCurrentClaimant(input: {
   return {}
 }
 
-const conflictIdSchema = z.string().uuid()
+const conflictIdSchema = z.guid()
 
 /**
  * N42 (L11, L18): Switch to new. The record moves to the chosen pending

@@ -12,7 +12,7 @@ import { adminDashboardCacheTag } from '@/lib/cache/tags'
 import { translateActionError as tError } from '@/lib/actions/action-error'
 import { adminEventRoutePattern } from '@/lib/events/paths'
 
-const tenantIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
 
 // Batch ceilings. save_assignments_batch (migration 0033) is the authority —
 // it enforces the same numbers itself, because it is granted to
@@ -43,8 +43,8 @@ const MAX_STATUS_UPDATES = 500
 // Date.toISOString() today, but a DB-derived timestamptz arrives as +00:00 and
 // must not be rejected by the validator.
 const additionSchema = z.object({
-  official_id: z.string().uuid(),
-  workstation_id: z.string().uuid(),
+  official_id: z.guid(),
+  workstation_id: z.guid(),
   timeslot_start: z.string().datetime({ offset: true }),
   timeslot_end: z.string().datetime({ offset: true }),
   // 1-based — the grid builds slots as
@@ -54,7 +54,7 @@ const additionSchema = z.object({
 
 const additionsSchema = z.array(additionSchema).max(MAX_ADDITIONS)
 
-const deletionsSchema = z.array(z.string().uuid()).max(MAX_DELETIONS)
+const deletionsSchema = z.array(z.guid()).max(MAX_DELETIONS)
 
 // Derived from ASSIGNMENT_STATUSES (src/types/app.ts), which is itself the
 // single list matching the assignments status CHECK
@@ -62,7 +62,7 @@ const deletionsSchema = z.array(z.string().uuid()).max(MAX_DELETIONS)
 const statusUpdatesSchema = z
   .array(
     z.object({
-      id: z.string().uuid(),
+      id: z.guid(),
       status: z.enum(ASSIGNMENT_STATUSES),
     })
   )

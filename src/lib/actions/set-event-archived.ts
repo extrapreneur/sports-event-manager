@@ -11,7 +11,7 @@ import { translateActionError as tError } from '@/lib/actions/action-error'
 import { eventInfoCacheTag, adminDashboardCacheTag } from '@/lib/cache/tags'
 import { adminEventRoutePattern } from '@/lib/events/paths'
 
-const eventIdSchema = z.string().uuid()
+const eventIdSchema = z.guid()
 
 export interface SetEventArchivedInput {
   tenantSlug: string
