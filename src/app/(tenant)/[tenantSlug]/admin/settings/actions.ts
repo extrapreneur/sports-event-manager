@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger'
 import { translateDbError } from '@/lib/actions/db-error-message'
 import { translateActionError as tError } from '@/lib/actions/action-error'
 
-const tenantIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
 
 // The colour theme belongs to the tenant, not to any one event (N23): it
 // paints every screen under /{tenantSlug}, the official ones included. It

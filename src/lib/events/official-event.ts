@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getOfficialTenant, hasAdminScreens } from '@/lib/auth/tenant'
 import { officialEventPath } from '@/lib/events/paths'
 
-const eventIdSchema = z.string().uuid()
+const eventIdSchema = z.guid()
 
 export type OfficialEventSummary = {
   id: string

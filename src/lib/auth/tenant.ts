@@ -11,7 +11,7 @@ import { checkReadCeiling } from '@/lib/db/bounded-read'
 import { isAdminWithinCap } from '@/lib/auth/tenant-admins'
 import type { User } from '@supabase/supabase-js'
 
-const tenantIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
 
 // Same ceiling used for other admin-facing lists (admin/officials, (system)/admin) —
 // a phone shouldn't have invited-rows in more tenants than the platform has, so this

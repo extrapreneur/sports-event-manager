@@ -24,7 +24,7 @@ import { hasBearerSecret } from '@/lib/auth/bearer-secret'
 
 export const dynamic = 'force-dynamic'
 
-const eventIdSchema = z.string().uuid()
+const eventIdSchema = z.guid()
 
 function isEngine(request: NextRequest): boolean {
   return hasBearerSecret(request.headers.get('Authorization'), process.env.TOURNAMENT_ENGINE_SECRET)

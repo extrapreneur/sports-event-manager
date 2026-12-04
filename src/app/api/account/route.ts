@@ -6,15 +6,17 @@ import { z } from 'zod'
 import { logQueryError } from '@/lib/db/query-error'
 
 const officialSchema = z.object({
-  mode: z.undefined().or(z.literal('official')),
-  tenantId: z.string().uuid(),
+  // Missing or 'official'. zod 4 makes an object key optional only through
+  // .optional(); `z.undefined().or(...)` made a missing mode a 400 (B39).
+  mode: z.literal('official').optional(),
+  tenantId: z.guid(),
   name: z.string().min(1),
   smsOptOut: z.boolean(),
 })
 
 const adminSchema = z.object({
   mode: z.literal('admin'),
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   name: z.string().min(1),
 })
 

@@ -20,32 +20,32 @@ import { smsSenderIdSchema } from '@/lib/sms/sender'
 import { FEEDBACK_STATUSES, type FeedbackStatus } from '@/types/app'
 
 const setTenantActiveSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   isActive: z.boolean(),
 })
 
 const setTenantTierSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   tier: z.enum(['standard', 'premium', 'professional']),
 })
 
 const setTenantSmsSenderIdSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   smsSenderId: smsSenderIdSchema,
 })
 
 const PHONE_COUNTRY_CODES = PHONE_COUNTRIES.map((c) => c.code)
 
 const grantAdminSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   name: z.string().trim().min(1),
   phone: z.string().min(1),
   phoneCountry: z.enum(PHONE_COUNTRY_CODES as [string, ...string[]]),
 })
 
 const revokeAdminSchema = z.object({
-  tenantId: z.string().uuid(),
-  userId: z.string().uuid(),
+  tenantId: z.guid(),
+  userId: z.guid(),
 })
 
 const grantSystemAdminSchema = z.object({
@@ -55,7 +55,7 @@ const grantSystemAdminSchema = z.object({
 })
 
 const revokeSystemAdminSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
 })
 
 const ownSystemAdminNameSchema = z.object({
@@ -493,7 +493,7 @@ export async function updateOwnSystemAdminName(name: string): Promise<{ error?: 
 }
 
 const updateFeedbackStatusSchema = z.object({
-  feedbackId: z.string().uuid(),
+  feedbackId: z.guid(),
   status: z.enum(FEEDBACK_STATUSES),
 })
 

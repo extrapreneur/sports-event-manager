@@ -43,8 +43,8 @@ import {
 const OP = 'POST /api/feedback'
 
 const fieldsSchema = z.object({
-  tenantId: z.string().uuid(),
-  eventId: z.string().uuid().optional(),
+  tenantId: z.guid(),
+  eventId: z.guid().optional(),
   surface: z.enum(FEEDBACK_SURFACES),
   type: z.enum(FEEDBACK_TYPES),
   title: z.string().trim().min(1).max(FEEDBACK_TITLE_MAX),

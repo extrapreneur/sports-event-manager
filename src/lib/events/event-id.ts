@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const eventIdSchema = z.string().uuid()
+const eventIdSchema = z.guid()
 
 // Whether a URL segment can be an event id at all. A page beneath an
 // [eventId] segment (admin, official or participant) must check this itself

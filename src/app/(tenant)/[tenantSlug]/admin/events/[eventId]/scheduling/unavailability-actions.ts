@@ -19,8 +19,8 @@ const NOT_AUTHORIZED_KEY = 'actionErrors.notAuthorized'
 // policies enforce it; these actions never write the other role's value.
 const setSchema = z.object({
   tenantSlug: z.string().min(1),
-  tenantId: z.string().uuid(),
-  officialId: z.string().uuid(),
+  tenantId: z.guid(),
+  officialId: z.guid(),
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),
 })
@@ -101,8 +101,8 @@ export async function setUnavailability(
 
 const clearSchema = z.object({
   tenantSlug: z.string().min(1),
-  tenantId: z.string().uuid(),
-  periodId: z.string().uuid(),
+  tenantId: z.guid(),
+  periodId: z.guid(),
 })
 
 export type ClearUnavailabilityInput = z.input<typeof clearSchema>

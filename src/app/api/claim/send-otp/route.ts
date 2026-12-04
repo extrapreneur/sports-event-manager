@@ -32,8 +32,8 @@ import { loadClaimTarget } from '@/lib/participants/claim-target'
 //      decided login OTP is never capped.
 
 const schema = z.object({
-  token: z.string().uuid(),
-  participantId: z.string().uuid(),
+  token: z.guid(),
+  participantId: z.guid(),
   // E.164, leading '+' optional — the same rule as /api/auth/send-otp. The
   // form normalizes what the runner typed before posting.
   phone: z.string().regex(/^\+?[1-9]\d{1,14}$/),

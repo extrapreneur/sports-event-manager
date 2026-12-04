@@ -27,8 +27,8 @@ import { adminEventRoutePattern } from '@/lib/events/paths'
 
 const inputSchema = z.object({
   tenantSlug: z.string().min(1),
-  tenantId: z.string().uuid(),
-  officialId: z.string().uuid(),
+  tenantId: z.guid(),
+  officialId: z.guid(),
 })
 
 type Input = z.infer<typeof inputSchema>
@@ -167,8 +167,8 @@ export async function removeTenantAdmin(input: Input): Promise<{ error?: string 
 
 const addSchema = z.object({
   tenantSlug: z.string().min(1),
-  eventId: z.string().uuid(),
-  officialIds: z.array(z.string().uuid()).min(1).max(500),
+  eventId: z.guid(),
+  officialIds: z.array(z.guid()).min(1).max(500),
 })
 
 // N23 (7c): add officials the tenant already has — from its other events —

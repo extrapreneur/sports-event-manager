@@ -13,8 +13,8 @@ import { translateActionError as tError } from '@/lib/actions/action-error'
 import { adminEventRoutePattern } from '@/lib/events/paths'
 import { canPublish } from '@/lib/events/participant-side'
 
-const tenantIdSchema = z.string().uuid()
-const eventIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
+const eventIdSchema = z.guid()
 
 export interface PublishEventInput {
   tenantSlug: string

@@ -32,7 +32,7 @@ import { logger } from '@/lib/logger'
 
 const payloadSchema = z.object({
   user: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     phone: z.string().regex(/^\+?[1-9]\d{1,14}$/),
   }),
   sms: z.object({

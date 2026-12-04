@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { logQueryError } from '@/lib/db/query-error'
 
 const schema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   smsOptOut: z.boolean(),
 })
 

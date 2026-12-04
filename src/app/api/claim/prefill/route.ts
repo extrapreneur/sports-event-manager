@@ -13,8 +13,8 @@ import { loadClaimPrefill } from '@/lib/participants/claim-prefill'
 // (already-participant-in-event, L13: Complete stays disabled).
 
 const schema = z.object({
-  token: z.string().uuid(),
-  participantId: z.string().uuid(),
+  token: z.guid(),
+  participantId: z.guid(),
 })
 
 const OP = 'POST /api/claim/prefill'

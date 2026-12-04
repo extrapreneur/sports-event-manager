@@ -14,7 +14,7 @@ export default async function EditWorkstationPage({ params }: Props) {
   // B38: the layout's 404 does not stop this page from querying.
   if (!isEventId(eventId)) notFound()
   // Same for the work area id: a malformed one would reach .single() as a 22P02.
-  if (!z.string().uuid().safeParse(workstationId).success) notFound()
+  if (!z.guid().safeParse(workstationId).success) notFound()
 
   const supabase = await createSupabaseServerClient()
   const user = await getCurrentUser()

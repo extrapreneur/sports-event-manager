@@ -134,7 +134,7 @@ export async function declareUnavailability(
 
 const withdrawSchema = z.object({
   tenantSlug: z.string().min(1),
-  periodId: z.string().uuid(),
+  periodId: z.guid(),
 })
 
 export type WithdrawUnavailabilityInput = z.input<typeof withdrawSchema>

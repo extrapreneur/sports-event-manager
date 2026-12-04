@@ -15,7 +15,7 @@ const pathSchema = z
   // or a full URL.
   .regex(/^\/(?!\/)/)
 
-const eventSchema = z.string().uuid()
+const eventSchema = z.guid()
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value

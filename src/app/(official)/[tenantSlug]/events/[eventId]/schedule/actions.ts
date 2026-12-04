@@ -13,8 +13,8 @@ import { officialEventRoutePattern } from '@/lib/events/paths'
 // it — see migration 20260930084957's header for the full reasoning.
 const toggleSchema = z.object({
   tenantSlug: z.string().min(1),
-  todoId: z.string().uuid(),
-  workstationId: z.string().uuid(),
+  todoId: z.guid(),
+  workstationId: z.guid(),
   timeslotStart: z.string().datetime({ offset: true }),
   timeslotEnd: z.string().datetime({ offset: true }),
   checked: z.boolean(),
@@ -187,7 +187,7 @@ export async function toggleChecklistItem(
 
 const taskToggleSchema = z.object({
   tenantSlug: z.string().min(1),
-  id: z.string().uuid(),
+  id: z.guid(),
   checked: z.boolean(),
 })
 

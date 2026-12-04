@@ -29,8 +29,8 @@ import { copyAvatarToParticipant } from '@/lib/participants/participant-avatar'
 // participant belongs to the token's event.
 
 const schema = z.object({
-  token: z.string().uuid(),
-  participantId: z.string().uuid(),
+  token: z.guid(),
+  participantId: z.guid(),
   // L7. Checked in the UI too; the server is the one that counts.
   identityConfirmed: z.literal(true),
   privacyAccepted: z.literal(true),

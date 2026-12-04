@@ -10,7 +10,7 @@ import { sendAvailabilityConfirmSms } from '@/lib/sms/availability-confirm'
 import { iceContactInputSchema, isIceContactEmpty, normalizeIceContact } from '@/lib/ice-contact'
 
 const confirmSchema = z.object({
-  token: z.string().uuid(),
+  token: z.guid(),
   name: z.string().min(1),
   privacyAccepted: z.literal(true),
   // The language the invitee read the invite page in. Optional: an older

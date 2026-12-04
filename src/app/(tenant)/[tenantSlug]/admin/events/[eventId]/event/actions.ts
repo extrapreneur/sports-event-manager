@@ -14,8 +14,8 @@ import { translateActionError as tError } from '@/lib/actions/action-error'
 import { normalizeResultsUrl } from './_utils'
 import { adminEventRoutePattern } from '@/lib/events/paths'
 
-const tenantIdSchema = z.string().uuid()
-const eventIdSchema = z.string().uuid()
+const tenantIdSchema = z.guid()
+const eventIdSchema = z.guid()
 
 export interface StageInput {
   id?: string

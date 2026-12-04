@@ -46,7 +46,7 @@ const TableDiff = z
   }))
 
 export const RestorePreviewReport = z.object({
-  tenant_id: z.string().uuid(),
+  tenant_id: z.guid(),
   tenant_in_live: z.boolean(),
   generated_at: z.string(),
   slot: z.string().default(''),
@@ -142,7 +142,7 @@ export async function readRestorePreview(tenantId: string): Promise<PreviewRead>
   const url = containerUrl()
   if (!url) return { status: 'unconfigured' }
   // The id becomes part of a URL path; only a uuid may.
-  if (!z.string().uuid().safeParse(tenantId).success) return { status: 'not-found' }
+  if (!z.guid().safeParse(tenantId).success) return { status: 'not-found' }
   try {
     url.pathname = `${url.pathname.replace(/\/$/, '')}/preview-${tenantId}.json`
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
