@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import {
   Input as HeroInput,
   Textarea as HeroTextarea,
@@ -146,15 +147,30 @@ export function TimeInput(props: TimeInputProps) {
 // useLabel warns once per segment (six per open modal, in the stage modal's
 // case). Default aria-label to the same string unless a caller gives its own,
 // which names the group without changing anything visible.
+//
+// Range errors are held back while focus is inside the picker (B42). HeroUI
+// commits validation on every value change, and a range counts as a value as
+// soon as both dates are complete — so typing a year digit by digit (2, 20,
+// 202, 2026) flashed "must be X or later" / "start before end" at every
+// keystroke. Once focus leaves, the last committed result shows as before.
+// `validationState` rather than `isInvalid`: HeroUI strips `isInvalid` before
+// it reaches React Aria's state, so it can only add red, never suppress it;
+// the deprecated `validationState` is the one prop that still gets through.
 export function DateRangePicker(props: DateRangePickerProps) {
   const groupLabel =
     props['aria-label'] ?? (typeof props.label === 'string' ? props.label : undefined)
+  const [isFocused, setIsFocused] = useState(false)
 
   return (
     <HeroDateRangePicker
       variant="faded"
       {...props}
       aria-label={groupLabel}
+      onFocusChange={(focused) => {
+        setIsFocused(focused)
+        props.onFocusChange?.(focused)
+      }}
+      validationState={isFocused ? 'valid' : props.validationState}
       classNames={{
         ...props.classNames,
         label: `${FIELD_LABEL} ${props.classNames?.label ?? ''}`,
