@@ -22,20 +22,20 @@ Top three actions, in order:
    together with the root cause (H3).
 3. Add security response headers (M1). **Done** (B33).
 
-| ID  | Severity | Finding                                                                | Status                  |
-| --- | -------- | ---------------------------------------------------------------------- | ----------------------- |
-| C1  | Critical | Next.js 16.3.0: RCE/SSRF in the Image Optimization API, which we use   | Fixed (B31, #466)       |
-| C2  | Critical | @sentry/nextjs 10.70.0: middleware bypass via the tunnel route we use  | Fixed (B31, #466)       |
-| H1  | High     | `get_user_id_by_phone` callable without login — phone → user id lookup | Fixed (B30, #465)       |
-| H2  | High     | `confirm_official_invite` callable without login, trusts `p_user_id`   | Fixed (B30, #465)       |
-| H3  | High     | Root cause of H1/H2: `revoke ... from public` does not close functions | Fixed (B32, #467)       |
-| M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Fixed (B33, #469, #470) |
-| M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Fixed (B34, #476)       |
-| M3  | Medium   | Other vulnerable dependencies (sharp, axios, follow-redirects, zod)    | sharp fixed in B31; B35 |
-| L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Fixed (B36, #478)       |
-| L2  | Low      | `pg_net` in `public` schema (already evaluated, accepted)              | Accepted                |
-| L3  | Info     | RLS enabled without policies on 3 tables (intended deny-all)           | Intended                |
-| L4  | Info     | Leaked-password protection off (irrelevant: phone OTP only)            | No action               |
+| ID  | Severity | Finding                                                                | Status                    |
+| --- | -------- | ---------------------------------------------------------------------- | ------------------------- |
+| C1  | Critical | Next.js 16.3.0: RCE/SSRF in the Image Optimization API, which we use   | Fixed (B31, #466)         |
+| C2  | Critical | @sentry/nextjs 10.70.0: middleware bypass via the tunnel route we use  | Fixed (B31, #466)         |
+| H1  | High     | `get_user_id_by_phone` callable without login — phone → user id lookup | Fixed (B30, #465)         |
+| H2  | High     | `confirm_official_invite` callable without login, trusts `p_user_id`   | Fixed (B30, #465)         |
+| H3  | High     | Root cause of H1/H2: `revoke ... from public` does not close functions | Fixed (B32, #467)         |
+| M1  | Medium   | No security headers (CSP, frame-ancestors, HSTS, nosniff)              | Fixed (B33, #469, #470)   |
+| M2  | Medium   | Mutable `search_path` on `get_user_role`, `is_system_admin` and 3 more | Fixed (B34, #476)         |
+| M3  | Medium   | Other vulnerable dependencies (sharp, axios, follow-redirects, zod)    | Fixed; zod accepted (B39) |
+| L1  | Low      | `CRON_SECRET` compared with `!==`, not constant time                   | Fixed (B36, #478)         |
+| L2  | Low      | `pg_net` in `public` schema (already evaluated, accepted)              | Accepted                  |
+| L3  | Info     | RLS enabled without policies on 3 tables (intended deny-all)           | Intended                  |
+| L4  | Info     | Leaked-password protection off (irrelevant: phone OTP only)            | No action                 |
 
 ## Critical
 
@@ -212,7 +212,19 @@ advisor no longer lists `function_search_path_mutable`.
 
 **Fix:** `npm audit fix` for non-major bumps after C1/C2, then re-run.
 
-**Status:** `sharp` moved to 0.35.6 with B31. The rest is open, B35.
+**Status:** fixed in prod on 2026-12-03, except `zod`. `sharp` moved to
+0.35.6 with B31. B35 (#481) updated the rest within their existing ranges:
+`axios` 1.22.0 and `follow-redirects` 1.16.3 (via `twilio`), plus `browserslist`,
+`source-map-js`, `qs`, `postcss-selector-parser` and `baseline-browser-mapping`.
+`npm audit --omit=dev` on main is now 0 critical, 1 high, 6 moderate.
+
+- **`zod` (the one high): accepted until B39.** The fix exists only in v4. The
+  bounded array schemas are reached only through Server Actions, which Next
+  caps at 1 MB, and all of them require a signed-in tenant admin. The
+  migration is not mechanical: v4's `.uuid()` is RFC-strict, and 14 of 37
+  literal uuids in seed and test data would fail.
+- **The 6 moderate** need majors: `@sentry/nextjs` 11 (`glob`/`minimatch` in
+  the build plugins only) and `i18next` 27 (four majors from the current 23).
 
 ## Low / info
 
