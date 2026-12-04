@@ -34,7 +34,7 @@ const declareSchema = z
   // of Sunday" and "all of Saturday until 17:00" are different statements and
   // the form offers no way to tell them apart.
   .refine((v) => (v.startTime === undefined) === (v.endTime === undefined), {
-    message: 'partialTimes',
+    error: 'partialTimes',
     path: ['endTime'],
   })
 

@@ -47,7 +47,7 @@ export async function PATCH(request: NextRequest) {
   if (json.mode === 'admin') {
     const parsed = adminSchema.safeParse(json)
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
+      return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
     }
 
     const { error } = await service.auth.admin.updateUserById(user.id, {
@@ -68,7 +68,7 @@ export async function PATCH(request: NextRequest) {
 
   const parsed = officialSchema.safeParse(json)
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
   }
 
   const { tenantId, name, smsOptOut } = parsed.data

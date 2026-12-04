@@ -45,8 +45,8 @@ const MAX_STATUS_UPDATES = 500
 const additionSchema = z.object({
   official_id: z.guid(),
   workstation_id: z.guid(),
-  timeslot_start: z.string().datetime({ offset: true }),
-  timeslot_end: z.string().datetime({ offset: true }),
+  timeslot_start: z.iso.datetime({ offset: true }),
+  timeslot_end: z.iso.datetime({ offset: true }),
   // 1-based — the grid builds slots as
   // Array.from({ length: capacity_ceiling }, (_, i) => i + 1).
   slot_index: z.number().int().positive().optional(),

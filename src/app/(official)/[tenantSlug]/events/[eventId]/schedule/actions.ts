@@ -15,8 +15,8 @@ const toggleSchema = z.object({
   tenantSlug: z.string().min(1),
   todoId: z.guid(),
   workstationId: z.guid(),
-  timeslotStart: z.string().datetime({ offset: true }),
-  timeslotEnd: z.string().datetime({ offset: true }),
+  timeslotStart: z.iso.datetime({ offset: true }),
+  timeslotEnd: z.iso.datetime({ offset: true }),
   checked: z.boolean(),
 })
 
