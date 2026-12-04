@@ -232,7 +232,15 @@ export function TaskDialog({
                   errorMessage={errors.startsAt}
                 />
                 {startsAt && (
-                  <LinkButton size="sm" className="mt-1" onPress={() => setStartsAt(null)}>
+                  <LinkButton
+                    size="sm"
+                    className="mt-1"
+                    onPress={() => {
+                      // No start, nothing to be out of order: drop its error too.
+                      setStartsAt(null)
+                      setErrors((prev) => ({ ...prev, startsAt: undefined }))
+                    }}
+                  >
                     {t('tasks.clearStart')}
                   </LinkButton>
                 )}
