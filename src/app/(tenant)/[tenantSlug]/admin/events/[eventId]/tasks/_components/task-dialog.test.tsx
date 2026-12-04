@@ -221,6 +221,16 @@ describe('TaskDialog start/deadline order', () => {
     expect(orderError()).toBeNull()
   })
 
+  it('clears the error when the start is removed', () => {
+    renderEditDialog()
+    pushStartPastDeadline()
+    leaveField()
+
+    fireEvent.click(screen.getByRole('button', { name: 'tasks.clearStart' }))
+
+    expect(orderError()).toBeNull()
+  })
+
   it('clears the error once the start is moved back before the deadline', () => {
     renderEditDialog()
     pushStartPastDeadline()
