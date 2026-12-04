@@ -9,7 +9,7 @@ export function toastSuccess(description: string, title?: string) {
 }
 
 /**
- * API routes return errors as either a plain string or a Zod `.flatten()`
+ * API routes return errors as either a plain string or a Zod `z.flattenError()`
  * object ({formErrors, fieldErrors}) — this picks a displayable message from either.
  */
 export function extractErrorMessage(body: unknown, fallback: string): string {

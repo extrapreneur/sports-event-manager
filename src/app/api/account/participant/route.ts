@@ -36,7 +36,7 @@ export async function PATCH(request: NextRequest) {
 
   const parsed = schema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
   }
 
   const { data: changed, error } = await supabase.rpc('set_own_participant_sms_opt_out', {

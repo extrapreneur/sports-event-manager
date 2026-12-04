@@ -38,7 +38,7 @@ export async function PATCH(request: NextRequest) {
 
   const parsed = schema.safeParse(await request.json())
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
   }
 
   const service = await createSupabaseServiceClient()

@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
     pagePath: field(form, 'pagePath'),
   })
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
   }
 
   // An <input type="file"> left empty still sends a File, of size 0.
