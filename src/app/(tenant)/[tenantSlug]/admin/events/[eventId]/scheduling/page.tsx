@@ -283,6 +283,7 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
             stageName={selectedStage.name}
             tasks={stageTasks}
             officials={taskOfficials}
+            stageStart={selectedStage.start_time}
           />
         )}
       </div>

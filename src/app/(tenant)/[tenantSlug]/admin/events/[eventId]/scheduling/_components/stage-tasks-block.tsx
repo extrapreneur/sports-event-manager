@@ -25,6 +25,8 @@ interface Props {
   tasks: TaskListItem[]
   /** For the add/edit dialog. Not needed on the read-only phone view. */
   officials?: AssignableOfficial[]
+  /** The stage's start, so the dialog's calendars open on it (B37). Dialog only. */
+  stageStart?: string | null
   /**
    * The phone view of SCHED-01 is view-only: the done state shows as text
    * instead of a tick, and there is no "Add task" and no dialog.
@@ -46,6 +48,7 @@ export function StageTasksBlock({
   stageName,
   tasks,
   officials = [],
+  stageStart = null,
   readOnly = false,
 }: Props) {
   const { t } = useTranslation('admin')
@@ -162,6 +165,7 @@ export function StageTasksBlock({
           eventId={eventId}
           stageId={stageId}
           stageName={stageName}
+          stageStart={stageStart}
           officials={officials}
           stageTasks={tasks}
           task={dialogTask}

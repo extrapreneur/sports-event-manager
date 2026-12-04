@@ -246,6 +246,7 @@ export default function TasksList({ tenantId, eventId, stages, tasks, officials 
           eventId={eventId}
           stageId={dialog.stage.id}
           stageName={dialog.stage.name}
+          stageStart={dialog.stage.start_time}
           officials={officials}
           stageTasks={tasks.filter((task) => task.stage_id === dialog.stage.id)}
           task={dialog.task}
