@@ -21,8 +21,8 @@ const setSchema = z.object({
   tenantSlug: z.string().min(1),
   tenantId: z.guid(),
   officialId: z.guid(),
-  startsAt: z.string().datetime({ offset: true }),
-  endsAt: z.string().datetime({ offset: true }),
+  startsAt: z.iso.datetime({ offset: true }),
+  endsAt: z.iso.datetime({ offset: true }),
 })
 
 export type SetUnavailabilityInput = z.input<typeof setSchema>
