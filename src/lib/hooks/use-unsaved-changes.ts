@@ -54,6 +54,20 @@ export function saveInTransition(
   })
 }
 
+/**
+ * True when two URLs are the same page and differ only in the `#fragment`.
+ *
+ * Browsers fire `popstate` for an in-page `#` link as well as for Back, so the
+ * popstate guard below uses this to tell "still on this page" from "leaving"
+ * (B43). Identical URLs are NOT a fragment-only change: a popstate that leaves
+ * the URL unchanged is still treated as a navigation to guard.
+ */
+export function isFragmentOnlyChange(fromUrl: string, toUrl: string): boolean {
+  const from = new URL(fromUrl)
+  const to = new URL(toUrl)
+  return from.hash !== to.hash && from.href.split('#')[0] === to.href.split('#')[0]
+}
+
 export function useUnsavedChanges({ onDiscard, onSave }: UseUnsavedChangesOptions = {}) {
   const router = useRouter()
   const [isDirty, setIsDirty] = useState(false)
@@ -151,6 +165,7 @@ export function useUnsavedChanges({ onDiscard, onSave }: UseUnsavedChangesOption
 
     const savedUrl = window.location.href
     const handlePopState = () => {
+      if (isFragmentOnlyChange(savedUrl, window.location.href)) return
       window.history.pushState(null, '', savedUrl)
       openDialog({ type: 'back' })
     }

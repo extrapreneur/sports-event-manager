@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { saveInTransition, useUnsavedChanges } from './use-unsaved-changes'
+import { isFragmentOnlyChange, saveInTransition, useUnsavedChanges } from './use-unsaved-changes'
 import { useRouter } from 'next/navigation'
 
 vi.mock('next/navigation', () => ({
@@ -193,6 +193,30 @@ describe('useUnsavedChanges', () => {
     expect(result.current.dialogProps.open).toBe(false)
   })
 
+  it('keeps the dialog closed when an in-page link’s fragment navigation fires popstate', async () => {
+    mockRouter()
+    const { result } = renderHook(() => useUnsavedChanges())
+    act(() => result.current.markDirty())
+
+    // The browser (and jsdom) fires that popstate a task later, not during the
+    // click. Wait for the event itself: a setTimeout(0) of our own is not
+    // ordered against jsdom's timer and can resolve first. Registered after
+    // the hook's listener, so the hook has handled it by the time this fires.
+    const popped = new Promise((resolve) =>
+      window.addEventListener('popstate', resolve, { once: true })
+    )
+
+    const anchor = document.createElement('a')
+    anchor.setAttribute('href', '#unsaved-changes-fragment')
+    document.body.appendChild(anchor)
+    act(() => anchor.click())
+    document.body.removeChild(anchor)
+
+    await act(() => popped)
+
+    expect(result.current.dialogProps.open).toBe(false)
+  })
+
   it('does not intercept clicks while clean', () => {
     mockRouter()
     const { result } = renderHook(() => useUnsavedChanges())
@@ -345,5 +369,29 @@ describe('saveInTransition', () => {
     ).resolves.toBe(false)
     await Promise.resolve()
     expect(rethrown).toBeInstanceOf(Error)
+  })
+})
+
+describe('isFragmentOnlyChange', () => {
+  const page = 'https://app.test/events/1/officials'
+
+  it('is true when only the fragment is added', () => {
+    expect(isFragmentOnlyChange(page, `${page}#section`)).toBe(true)
+  })
+
+  it('is true when only the fragment is removed', () => {
+    expect(isFragmentOnlyChange(`${page}#section`, page)).toBe(true)
+  })
+
+  it('is false when the path changes', () => {
+    expect(isFragmentOnlyChange(page, 'https://app.test/events/1/schedule#section')).toBe(false)
+  })
+
+  it('is false when the search changes', () => {
+    expect(isFragmentOnlyChange(page, `${page}?tab=2#section`)).toBe(false)
+  })
+
+  it('is false when nothing changes, so a back-navigation is still guarded', () => {
+    expect(isFragmentOnlyChange(page, page)).toBe(false)
   })
 })
