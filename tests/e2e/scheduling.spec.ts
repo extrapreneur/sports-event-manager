@@ -179,6 +179,13 @@ async function selectStage(page: Page, stageName: string) {
   // the URL is updated, and a caller reading searchParams gets the old one —
   // which is what made the two tests below flake.
   await expect(page).toHaveURL(/[?&]stage=[0-9a-f-]{36}&day=\d{4}-\d{2}-\d{2}/)
+
+  // And wait for the menu to be gone. HeroUI animates it out, and the stage
+  // change re-renders the toolbar; reopening the dropdown before both settle
+  // (a test does it ~60 ms later, a person never does) left the new menu at
+  // near-zero opacity, so its rows never became visible and stable and the
+  // click timed out after a minute (B41).
+  await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
 test.describe('SCHED-01 grid', () => {
