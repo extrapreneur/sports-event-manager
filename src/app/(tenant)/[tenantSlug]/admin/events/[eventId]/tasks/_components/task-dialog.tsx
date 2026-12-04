@@ -52,6 +52,8 @@ interface Props {
   eventId: string
   stageId: string
   stageName: string
+  /** The stage's start (ISO, wall-clock UTC), or null when it has none. */
+  stageStart: string | null
   officials: AssignableOfficial[]
   /** The stage's tasks, for which colours are already taken. */
   stageTasks: TaskListItem[]
@@ -71,6 +73,7 @@ export function TaskDialog({
   eventId,
   stageId,
   stageName,
+  stageStart,
   officials,
   stageTasks,
   task,
@@ -79,6 +82,11 @@ export function TaskDialog({
   const { t } = useTranslation('admin')
   const router = useRouter()
   const isEdit = task !== null
+  // B37: an empty Start/Deadline opens its calendar on the stage, not today.
+  // A placeholder only — deliberately no minValue/maxValue: tasks are often
+  // due well before the stage ("order bibs" weeks ahead), so every date stays
+  // pickable. A filled field still opens on its own value.
+  const stagePlaceholder = parseWallClock(isoToWallClock(stageStart)) ?? undefined
 
   const takenBy = stageTasks
     .filter((other) => other.id !== task?.id && other.color)
@@ -98,14 +106,25 @@ export function TaskDialog({
   const [isSaving, startSave] = useTransition()
   const [isDeleting, startDelete] = useTransition()
   const isBusy = isSaving || isDeleting
+  // Both are 'YYYY-MM-DDTHH:mm', so string order is time order.
+  const startAfterDeadline = !!startsAt && !!deadline && startsAt > deadline
 
   function validate(): boolean {
     const next: FormErrors = {}
     if (!name.trim()) next.name = t('tasks.nameRequired')
     if (!deadline) next.deadline = t('tasks.deadlineRequired')
-    else if (startsAt && startsAt > deadline) next.startsAt = t('tasks.startAfterDeadline')
+    else if (startAfterDeadline) next.startsAt = t('tasks.startAfterDeadline')
     setErrors(next)
     return Object.keys(next).length === 0
+  }
+
+  // Run when focus leaves Start or Deadline, not on every change: a date typed
+  // segment by segment passes through wrong orders on its way (B42), so a live
+  // check would flash red mid-entry. Save still runs the full validate().
+  function checkOrder() {
+    if (startAfterDeadline) {
+      setErrors((prev) => ({ ...prev, startsAt: t('tasks.startAfterDeadline') }))
+    }
   }
 
   function handleSave() {
@@ -203,10 +222,12 @@ export function TaskDialog({
                   granularity="minute"
                   hourCycle={24}
                   value={parseWallClock(startsAt)}
+                  placeholderValue={stagePlaceholder}
                   onChange={(value) => {
                     setStartsAt(toWallClock(value))
                     setErrors((prev) => ({ ...prev, startsAt: undefined }))
                   }}
+                  onBlur={checkOrder}
                   isInvalid={!!errors.startsAt}
                   errorMessage={errors.startsAt}
                 />
@@ -222,10 +243,12 @@ export function TaskDialog({
                 hourCycle={24}
                 isRequired
                 value={parseWallClock(deadline)}
+                placeholderValue={stagePlaceholder}
                 onChange={(value) => {
                   setDeadline(toWallClock(value))
                   setErrors((prev) => ({ ...prev, deadline: undefined, startsAt: undefined }))
                 }}
+                onBlur={checkOrder}
                 isInvalid={!!errors.deadline}
                 errorMessage={errors.deadline}
               />
