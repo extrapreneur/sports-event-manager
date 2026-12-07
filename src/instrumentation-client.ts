@@ -1,4 +1,13 @@
 import * as Sentry from '@sentry/nextjs'
+import { z } from 'zod'
+
+// Zod probes for eval with `Function("")` the first time a schema parses. The
+// CSP has blocked eval since B33, so the probe throws; Zod catches it and
+// validates without JIT either way, but the browser still files a CSP
+// violation report, which reached Sentry as "Blocked unsafe eval()" from
+// ordinary admin pages. jitless skips the probe. Browser only: the server has
+// no CSP and keeps the faster JIT path.
+z.config({ jitless: true })
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
