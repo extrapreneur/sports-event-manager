@@ -22,6 +22,7 @@ export type SmsKind =
   | 'announcement'
   | 'gdpr_warning'
   | 'availability_confirm'
+  | 'admin_granted'
 
 /** The shape of a Twilio create() response, narrowed to what we record. */
 interface TwilioMessageLike {

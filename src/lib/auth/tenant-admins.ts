@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger'
 import { logAuditEvent } from '@/lib/audit/log-audit-event'
 import { checkReadCeiling } from '@/lib/db/bounded-read'
 import { maxTenantAdmins } from '@/lib/tiers/features'
+import { sendAdminGrantedSms } from '@/lib/sms/admin-granted'
 import type { AuditActorRole } from '@/types/app'
 
 // A tenant cannot hold more admin rows than the highest cap, so anything past
@@ -252,6 +253,15 @@ export async function grantTenantAdminRole(
       targetType: 'user_role',
       targetId: targetUserId,
       detail: {},
+    })
+
+    // N84: tell the new admin. Same "actual change only" rule as the audit
+    // row, so a re-grant does not text them again. Best-effort: never throws.
+    await sendAdminGrantedSms({
+      service,
+      tenantId,
+      userId: targetUserId,
+      op: 'grantTenantAdminRole',
     })
   }
 

@@ -17,6 +17,7 @@ import {
 } from '@/lib/auth/tenant-admins'
 import { grantSystemAdminRole, revokeSystemAdminRole } from '@/lib/auth/system-admins'
 import { smsSenderIdSchema } from '@/lib/sms/sender'
+import { sendAdminGrantedSms } from '@/lib/sms/admin-granted'
 import { FEEDBACK_STATUSES, type FeedbackStatus } from '@/types/app'
 
 const setTenantActiveSchema = z.object({
@@ -197,6 +198,16 @@ export async function createTenant(
     targetType: 'user_role',
     targetId: adminUser.userId,
     detail: { firstAdmin: true },
+  })
+
+  // N84: the first admin is told, like every later one. This path grants the
+  // role inside create_tenant_with_defaults rather than grantTenantAdminRole,
+  // so it sends here. Best-effort: never throws.
+  await sendAdminGrantedSms({
+    service,
+    tenantId,
+    userId: adminUser.userId,
+    op: 'createTenant',
   })
 
   revalidatePath('/admin')
