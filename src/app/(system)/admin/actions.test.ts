@@ -12,6 +12,7 @@ import {
 import { grantSystemAdminRole, revokeSystemAdminRole } from '@/lib/auth/system-admins'
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server'
 import { logAuditEvent } from '@/lib/audit/log-audit-event'
+import { sendAdminGrantedSms } from '@/lib/sms/admin-granted'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 
@@ -32,6 +33,11 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
+}))
+
+// N84: the send itself is covered in admin-granted.test.ts.
+vi.mock('@/lib/sms/admin-granted', () => ({
+  sendAdminGrantedSms: vi.fn(),
 }))
 
 // N28: the RPC and audit behaviour is covered in system-admins.test.ts; here
@@ -181,6 +187,19 @@ describe('createTenant', () => {
       targetId: 'admin-user-1',
       detail: { firstAdmin: true },
     })
+    // N84: the first admin is told, like every later one.
+    expect(sendAdminGrantedSms).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'tenant-1', userId: 'admin-user-1' })
+    )
+  })
+
+  it('does not text anyone when the tenant RPC fails', async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ data: null, error: { code: '23505' } })
+    mockAuthedSystemAdmin(vi.fn(), rpcMock)
+
+    await createTenant('Viadal 2026', ...ADMIN_ARGS)
+
+    expect(sendAdminGrantedSms).not.toHaveBeenCalled()
   })
 
   it('refuses to create a tenant without a first admin', async () => {

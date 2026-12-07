@@ -8,6 +8,7 @@ import {
 } from './tenant-admins'
 import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { logAuditEvent } from '@/lib/audit/log-audit-event'
+import { sendAdminGrantedSms } from '@/lib/sms/admin-granted'
 
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServiceClient: vi.fn(),
@@ -15,6 +16,10 @@ vi.mock('@/lib/supabase/server', () => ({
 
 vi.mock('@/lib/audit/log-audit-event', () => ({
   logAuditEvent: vi.fn(),
+}))
+
+vi.mock('@/lib/sms/admin-granted', () => ({
+  sendAdminGrantedSms: vi.fn(),
 }))
 
 function chain(result: unknown) {
@@ -236,6 +241,25 @@ describe('grantTenantAdminRole / revokeTenantAdminRole', () => {
     expect(logAuditEvent).not.toHaveBeenCalled()
   })
 
+  // N84: SYS-02 and N27 both grant through here, so this is where they text.
+  it('texts the new admin when the grant changed something', async () => {
+    mockRpc({ data: { granted: true, official_id: 'o1', cap: 3 }, error: null })
+
+    await grantTenantAdminRole(TENANT_ID, 'u9', actor)
+
+    expect(sendAdminGrantedSms).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: TENANT_ID, userId: 'u9' })
+    )
+  })
+
+  it('does not text an existing admin again on a re-grant', async () => {
+    mockRpc({ data: { granted: false, official_id: 'o1', cap: 3 }, error: null })
+
+    await grantTenantAdminRole(TENANT_ID, 'u9', actor)
+
+    expect(sendAdminGrantedSms).not.toHaveBeenCalled()
+  })
+
   it('reports a full cap as a reason, not a failure', async () => {
     mockRpc({ data: null, error: { code: 'P0001', message: 'cap' } })
 
@@ -243,6 +267,7 @@ describe('grantTenantAdminRole / revokeTenantAdminRole', () => {
       ok: false,
       reason: 'capReached',
     })
+    expect(sendAdminGrantedSms).not.toHaveBeenCalled()
   })
 
   it('reports any other grant error as failed', async () => {
