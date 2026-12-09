@@ -96,6 +96,8 @@
     "purposeBody": "För att kunna schemalägga funktionärer och nå dig med ändringar som rör dina pass.",
     "retentionHeading": "Hur länge",
     "retentionBody": "Om du slutar logga in anonymiseras ditt konto automatiskt efter 24 månader. Du får ett SMS en månad innan det sker.",
+    "contactHeading": "Vem du frågar",
+    "contactBody": "Mejla {{email}} om dina uppgifter eller något annat. Beroende på din organisation kan du också skicka feedback i appen.",
     "back": "Tillbaka till appen",
     "backToSignIn": "Tillbaka till inloggningen",
     "opensInNewTab": "Öppnas i en ny flik",
@@ -149,6 +151,12 @@
     "link": {
       "title": "Skicka feedback",
       "sub": "En fråga, ett fel eller en idé — och status på det du har skickat"
+    },
+    "support": {
+      "section": "Support",
+      "title": "Kontakta support",
+      "sub": "En fråga, ett fel eller en idé? Mejla {{email}}",
+      "mailSubject": "Supportärende"
     },
     "type": {
       "question": "Fråga",

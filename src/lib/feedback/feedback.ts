@@ -13,6 +13,20 @@ export const FEEDBACK_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 export const FEEDBACK_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 export const FEEDBACK_BUCKET = 'feedback-images'
 
+// N87: where a Standard tenant's users write instead of sending feedback in
+// the app. A shared mailbox (privacy@ is an alias to it).
+export const SUPPORT_EMAIL = 'support@viadalevent.se'
+
+/**
+ * The mailto for "Contact support". Only a short fixed subject, in the
+ * reader's language: nothing personal (no name, number or tenant) is put in
+ * the URL, since a mailto link can end up in a mail client's history or be
+ * shown to whoever looks over the user's shoulder.
+ */
+export function supportMailto(subject: string): string {
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`
+}
+
 // Simple flood guard: at most this many submissions per user in the window.
 // Generous for a real person, a stop for a stuck retry loop or a script.
 export const FEEDBACK_RATE_LIMIT = 10

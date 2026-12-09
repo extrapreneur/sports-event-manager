@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { logQueryError } from '@/lib/db/query-error'
 import { logger } from '@/lib/logger'
+import { hasFeature } from '@/lib/tiers/features'
 import { FEEDBACK_TYPES } from '@/types/app'
 import {
   FEEDBACK_BODY_MAX,
@@ -119,6 +120,25 @@ export async function POST(request: NextRequest) {
   )
   if (!userRole) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
+
+  // N87: feedback is Premium and up; Standard users get a mailto instead.
+  // Read through the caller's own client: tenant_member_read lets any member
+  // read their tenant, and the role check above just confirmed membership.
+  // A row that does not come back fails closed. The insert policy
+  // (can_insert_feedback) refuses the same tiers, so this is the clean 403,
+  // not the only gate — and it keeps a Standard caller from uploading.
+  const { data: tenantRow, error: tenantError } = await supabase
+    .from('tenants')
+    .select('tier')
+    .eq('id', tenantId)
+    .maybeSingle()
+  if (tenantError) {
+    logQueryError(tenantError, { op: OP, table: 'tenants', kind: 'select' })
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 })
+  }
+  if (!tenantRow || !hasFeature(tenantRow.tier, 'feedback')) {
+    return NextResponse.json({ error: 'Forbidden', code: 'tier' }, { status: 403 })
   }
 
   // Flood guard, counted over the caller's own rows (all they can see anyway).

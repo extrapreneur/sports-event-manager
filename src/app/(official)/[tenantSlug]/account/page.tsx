@@ -8,6 +8,7 @@ import { toOwnTenantLinks } from '@/lib/navigation/own-tenant-links'
 import AccountForm from './_components/account-form'
 import { countOfficialShifts } from '@/lib/scheduling/shift-count'
 import { fetchOwnIceContact } from '@/lib/ice-contact-read'
+import { hasFeature } from '@/lib/tiers/features'
 
 interface Props {
   params: Promise<{ tenantSlug: string }>
@@ -94,6 +95,7 @@ export default async function OfficialAccountPage({ params }: Props) {
         vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
         iceContact={iceContact}
         feedbackHref={`/${tenantSlug}/feedback`}
+        feedbackInApp={hasFeature(tenant.tier, 'feedback')}
       />
     </div>
   )

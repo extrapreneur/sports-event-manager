@@ -782,6 +782,7 @@
     "tierIncludesNothing": "No tier-specific features.",
     "tierIncludes": "Includes:",
     "featureColorTheme": "Event colour theme",
+    "featureFeedback": "In-app feedback",
     "featureMobileSchedule": "Mobile schedule view",
     "featureParticipants": "Participants and Race Results import",
     "featurePublish": "Publish the participant side",

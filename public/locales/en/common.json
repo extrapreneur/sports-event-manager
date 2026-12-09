@@ -96,6 +96,8 @@
     "purposeBody": "To schedule officials for an event, and to reach you about changes to your own shifts.",
     "retentionHeading": "How long",
     "retentionBody": "If you stop signing in, your account is anonymized automatically after 24 months. You get an SMS a month before that happens.",
+    "contactHeading": "Who to ask",
+    "contactBody": "Email {{email}} about your data or anything else. Depending on your organization, you can also send feedback in the app.",
     "back": "Back to the app",
     "backToSignIn": "Back to sign in",
     "opensInNewTab": "Opens in a new tab",
@@ -149,6 +151,12 @@
     "link": {
       "title": "Send feedback",
       "sub": "A question, a bug or an idea — and the status of what you have sent"
+    },
+    "support": {
+      "section": "Support",
+      "title": "Contact support",
+      "sub": "A question, a bug or an idea? Email {{email}}",
+      "mailSubject": "Support request"
     },
     "type": {
       "question": "Question",

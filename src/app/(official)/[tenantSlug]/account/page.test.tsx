@@ -191,6 +191,7 @@ describe('OfficialAccountPage', () => {
       vapidPublicKey: null,
       iceContact: null,
       feedbackHref: '/viadal/feedback',
+      feedbackInApp: true,
     })
   })
 

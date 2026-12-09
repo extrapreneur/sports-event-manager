@@ -24,6 +24,9 @@ type Setup = {
   user?: { id: string } | null
   roles?: string[]
   rolesError?: unknown
+  /** The tenant's tier; null means the tenants row does not come back. */
+  tier?: string | null
+  tenantError?: unknown
   recentCount?: number
   uploadError?: unknown
   insertError?: unknown
@@ -34,6 +37,8 @@ function mockClient(setup: Setup = {}) {
     user = { id: USER_ID },
     roles = ['official'],
     rolesError = null,
+    tier = 'premium',
+    tenantError = null,
     recentCount = 0,
     uploadError = null,
     insertError = null,
@@ -51,6 +56,15 @@ function mockClient(setup: Setup = {}) {
       }
       return {
         select: () => ({ eq: () => ({ eq: () => Promise.resolve(rolesResult) }) }),
+      }
+    }
+    if (table === 'tenants') {
+      const tenantResult = {
+        data: tenantError || tier === null ? null : { tier },
+        error: tenantError,
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(tenantResult) }) }),
       }
     }
     // feedback: the rate-limit count, then the insert
@@ -151,6 +165,40 @@ describe('POST /api/feedback', () => {
     const res = await POST(request(validFields()))
 
     expect(res.status).toBe(403)
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  // N87: feedback is Premium and up.
+  it.each([
+    ['a Standard tenant', 'standard'],
+    ['an unknown tier', 'gold'],
+    ['a tenant row that does not come back', null],
+  ])('returns 403 for %s and neither uploads nor inserts', async (_label, tier) => {
+    const { insert, upload } = mockClient({ tier })
+
+    const res = await POST(request(validFields(), png()))
+
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ code: 'tier' })
+    expect(upload).not.toHaveBeenCalled()
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it.each(['premium', 'professional'])('accepts a %s tenant', async (tier) => {
+    const { insert } = mockClient({ tier })
+
+    const res = await POST(request(validFields()))
+
+    expect(res.status).toBe(201)
+    expect(insert).toHaveBeenCalledOnce()
+  })
+
+  it('returns 500 when the tier cannot be read', async () => {
+    const { insert } = mockClient({ tenantError: { message: 'boom', code: 'XX000' } })
+
+    const res = await POST(request(validFields()))
+
+    expect(res.status).toBe(500)
     expect(insert).not.toHaveBeenCalled()
   })
 
