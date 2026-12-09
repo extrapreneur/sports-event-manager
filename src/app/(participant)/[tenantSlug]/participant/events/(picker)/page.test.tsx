@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { redirect } from 'next/navigation'
 import { getCurrentUser, getParticipantTenant } from '@/lib/auth/tenant'
 import { getEventInfoCached, type EventInfoCached } from '@/lib/events/event-info-cached'
+import { getSelectedParticipantEventId } from '@/lib/participants/selected-event'
 import ParticipantEventPickerPage from './page'
 
 vi.mock('next/navigation', () => ({
@@ -20,6 +21,7 @@ vi.mock('@/lib/auth/tenant', () => ({
   getParticipantTenant: vi.fn(),
 }))
 vi.mock('@/lib/events/event-info-cached', () => ({ getEventInfoCached: vi.fn() }))
+vi.mock('@/lib/participants/selected-event', () => ({ getSelectedParticipantEventId: vi.fn() }))
 vi.mock('@/lib/i18n/server', () => ({
   getServerTranslation: vi.fn(async () => (key: string) => key),
 }))
@@ -58,26 +60,32 @@ function mockInfo(byEvent: Record<string, { name: string; status: string }>) {
   })
 }
 
-// B29: the Event info tab's destination for a participant in several events.
+// N85: kept for old links; sends them to the selected event's info. The list
+// (B29) only renders when there is no event to send them to.
 describe('ParticipantEventPickerPage', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getSelectedParticipantEventId).mockResolvedValue(null)
+  })
+
+  it('goes straight to the info of the selected event, with several events', async () => {
+    mockEntries([
+      { participantId: 'p1', eventId: 'e1' },
+      { participantId: 'p2', eventId: 'e2' },
+    ])
+    vi.mocked(getSelectedParticipantEventId).mockResolvedValue('e2')
+    await expect(ParticipantEventPickerPage({ params })).rejects.toThrow('NEXT_REDIRECT')
+    expect(redirect).toHaveBeenCalledWith('/viadal/participant/events/e2/info')
+  })
 
   it('goes straight to the info of an only event', async () => {
     mockEntries([{ participantId: 'p1', eventId: 'e1' }])
+    vi.mocked(getSelectedParticipantEventId).mockResolvedValue('e1')
     await expect(ParticipantEventPickerPage({ params })).rejects.toThrow('NEXT_REDIRECT')
     expect(redirect).toHaveBeenCalledWith('/viadal/participant/events/e1/info')
   })
 
-  it('counts events, not entries: two records in one event open it directly', async () => {
-    mockEntries([
-      { participantId: 'p1', eventId: 'e1' },
-      { participantId: 'p2', eventId: 'e1' },
-    ])
-    await expect(ParticipantEventPickerPage({ params })).rejects.toThrow('NEXT_REDIRECT')
-    expect(redirect).toHaveBeenCalledWith('/viadal/participant/events/e1/info')
-  })
-
-  it('lists every event the participant is entered in', async () => {
+  it('still lists the events when there is no selected event to go to', async () => {
     mockEntries([
       { participantId: 'p1', eventId: 'e1' },
       { participantId: 'p2', eventId: 'e2' },

@@ -54,6 +54,8 @@ AGENTS.md
 !.claude/reference/**
 bash.exe.stackdump
 reviewerfindings.json*
+/architecture/
+/reviews
 
 # Playwright (E2E)
 /test-results/

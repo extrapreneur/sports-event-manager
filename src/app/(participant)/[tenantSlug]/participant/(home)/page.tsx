@@ -5,12 +5,14 @@ import { getCurrentUser, getParticipantTenant } from '@/lib/auth/tenant'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { formatAnnouncementTime } from '@/lib/i18n/announcement-time'
-import { participantEventInfoPath, participantPath } from '@/lib/events/paths'
+import { participantPath } from '@/lib/events/paths'
 import { loadParticipantHome, type ParticipantHomeEvent } from '@/lib/participants/participant-home'
+import { getSelectedParticipantEventId } from '@/lib/participants/selected-event'
 import { AppCard } from '@/components/ui/app-card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { AnnouncementCard } from '@/components/announcements/announcement-card'
 import { NotAvailable } from '../_components/not-available'
+import { ParticipantEventSelect } from '../_components/participant-event-select'
 
 interface Props {
   params: Promise<{ tenantSlug: string }>
@@ -106,38 +108,45 @@ export default async function ParticipantHomePage({ params }: Props) {
 
   if (!tenant) notFound()
 
-  const { events, latestAnnouncement } = await loadParticipantHome(tenant)
-  const single = events.length === 1
+  const [{ events, latestAnnouncement }, selectedEventId] = await Promise.all([
+    loadParticipantHome(tenant),
+    getSelectedParticipantEventId(tenantSlug),
+  ])
+
+  // N85: one event at a time, the same one the Event info tab opens. Two
+  // records in one event are two entries, so the choices are deduplicated.
+  const choices = [...new Map(events.map((e) => [e.eventId, e.name])).entries()].map(
+    ([id, name]) => ({ id, name })
+  )
+  const shownId = choices.some((c) => c.id === selectedEventId) ? selectedEventId! : choices[0].id
+  const shown = events.filter((e) => e.eventId === shownId)
+  const event = shown[0]
+  const single = choices.length === 1
 
   return (
     <div className="px-5 pt-10 pb-6">
       {/* One event — the normal case — is named in the heading itself, as in
-          the wireframe. Several get a page title and a heading per event. */}
+          the wireframe. Several get a page title and, under it, the one place
+          the participant picks which event the view shows (N85). */}
       <h1 className="page-title mb-6 text-tenant-primary-tint-text">
-        {single ? events[0].name : t('participant.home.title')}
+        {single ? event.name : t('participant.home.title')}
       </h1>
 
       <div className="flex flex-col gap-8">
-        {events.map((event) => (
-          <section key={event.eventId} aria-label={single ? undefined : event.name}>
-            {single ? null : (
-              <h2 className="mb-3 text-[17px] font-bold text-tenant-primary-tint-text">
-                {event.name}
-              </h2>
-            )}
-            {event.open ? (
-              <>
-                <StageCards event={event} t={t} />
-                {/* With several events the Event info tab cannot know which
-                    one is meant, so each event links to its own. With one,
-                    the tab already does and this would repeat it. */}
-                {single ? null : (
-                  <ChevronLink
-                    href={participantEventInfoPath(tenantSlug, event.eventId)}
-                    label={t('participant.home.eventInfo')}
-                  />
-                )}
-              </>
+        {single ? null : (
+          <ParticipantEventSelect
+            tenantSlug={tenantSlug}
+            selectedEventId={event.eventId}
+            events={choices}
+          />
+        )}
+
+        {/* One section per record in the shown event: normally one, but the
+            schema allows two records in one event and each has its own bib. */}
+        {shown.map((entry, i) => (
+          <section key={i} aria-label={single ? undefined : entry.name}>
+            {entry.open ? (
+              <StageCards event={entry} t={t} />
             ) : (
               <NotAvailable
                 title={t('participant.home.notAvailableTitle')}

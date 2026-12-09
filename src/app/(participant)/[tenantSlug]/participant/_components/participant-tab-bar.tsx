@@ -13,10 +13,10 @@ import {
 
 interface Props {
   tenantSlug: string
-  // The event the Event info tab opens: the caller's only event. null when
-  // they are entered in several, which sends the tab to the event info
-  // picker, where they choose one (B29).
-  soleEventId: string | null
+  // The event the Event info tab opens: the one the participant view shows
+  // (N85) — their only event, or the one chosen on Home. null only without
+  // any event, which falls back to the event list.
+  selectedEventId: string | null
 }
 
 interface Tab {
@@ -31,7 +31,7 @@ interface Tab {
 // N43: the participant counterpart of the official BottomTabBar, with the
 // same tap behaviour (the highlight moves on the tap, see the comment there).
 // Announcements (ANN-02, N44) is tenant-wide like Home, so it needs no event.
-export function ParticipantTabBar({ tenantSlug, soleEventId }: Props) {
+export function ParticipantTabBar({ tenantSlug, selectedEventId }: Props) {
   const pathname = usePathname()
   const router = useRouter()
   const { t } = useTranslation('official')
@@ -43,11 +43,11 @@ export function ParticipantTabBar({ tenantSlug, soleEventId }: Props) {
     { id: 'home', href: home, label: t('participant.nav.home'), Icon: House },
     {
       id: 'event-info',
-      href: soleEventId
-        ? participantEventInfoPath(tenantSlug, soleEventId)
+      href: selectedEventId
+        ? participantEventInfoPath(tenantSlug, selectedEventId)
         : participantEventsPath(tenantSlug),
-      // Lit on the picker and on every event's info page, however it was
-      // reached — from PAR-01's per-event link too, not only from this tab.
+      // Lit on every event's info page, however it was reached (an old link
+      // to another of the participant's events included).
       match: participantEventsPath(tenantSlug),
       label: t('participant.nav.eventInfo'),
       Icon: Info,

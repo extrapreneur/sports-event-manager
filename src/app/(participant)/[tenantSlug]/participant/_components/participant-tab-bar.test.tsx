@@ -3,8 +3,8 @@ import { render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { ParticipantTabBar } from './participant-tab-bar'
 
-// B29: the Event info tab has to lead to event info and be lit there, with one
-// event and with several. The layout test mocks the bar away, so this renders
+// B29/N85: the Event info tab has to lead to the selected event's info and be
+// lit there. The layout test mocks the bar away, so this renders
 // it for real against a given pathname.
 
 const { mockPathname } = vi.hoisted(() => ({ mockPathname: vi.fn() }))
@@ -26,9 +26,9 @@ vi.mock('@/lib/i18n/client', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
-function renderBar(pathname: string, soleEventId: string | null) {
+function renderBar(pathname: string, selectedEventId: string | null) {
   mockPathname.mockReturnValue(pathname)
-  return render(<ParticipantTabBar tenantSlug="viadal" soleEventId={soleEventId} />)
+  return render(<ParticipantTabBar tenantSlug="viadal" selectedEventId={selectedEventId} />)
 }
 
 function infoTab() {
@@ -42,34 +42,29 @@ function activeHrefs() {
     .map((el) => el.getAttribute('href'))
 }
 
-describe('ParticipantTabBar — Event info tab (B29)', () => {
-  it('opens the only event directly', () => {
-    renderBar('/viadal/participant', 'e1')
-    expect(infoTab().getAttribute('href')).toBe('/viadal/participant/events/e1/info')
+describe('ParticipantTabBar — Event info tab (B29, N85)', () => {
+  it('opens the selected event directly', () => {
+    renderBar('/viadal/participant', 'e2')
+    expect(infoTab().getAttribute('href')).toBe('/viadal/participant/events/e2/info')
   })
 
-  it('opens the event picker when the participant has several events, not Start', () => {
+  it('falls back to the event list only when there is no event', () => {
     renderBar('/viadal/participant', null)
     expect(infoTab().getAttribute('href')).toBe('/viadal/participant/events')
   })
 
-  it('is lit on the picker', () => {
-    renderBar('/viadal/participant/events', null)
-    expect(activeHrefs()).toEqual(['/viadal/participant/events'])
-  })
-
-  it('is lit on an info page reached from Start, with several events', () => {
-    renderBar('/viadal/participant/events/e2/info', null)
-    expect(activeHrefs()).toEqual(['/viadal/participant/events'])
-  })
-
-  it('is lit on the info page of the only event', () => {
+  it('is lit on the info page of the selected event', () => {
     renderBar('/viadal/participant/events/e1/info', 'e1')
     expect(activeHrefs()).toEqual(['/viadal/participant/events/e1/info'])
   })
 
+  it('is lit on the info page of another of the participant’s events (an old link)', () => {
+    renderBar('/viadal/participant/events/e2/info', 'e1')
+    expect(activeHrefs()).toEqual(['/viadal/participant/events/e1/info'])
+  })
+
   it('leaves Start as the only lit tab on Start', () => {
-    renderBar('/viadal/participant', null)
+    renderBar('/viadal/participant', 'e1')
     expect(activeHrefs()).toEqual(['/viadal/participant'])
   })
 })
