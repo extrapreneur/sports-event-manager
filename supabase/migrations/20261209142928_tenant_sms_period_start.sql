@@ -15,9 +15,9 @@
 -- WHY A DATE AND NOT A LIMIT
 -- N24's rule stays: the NUMBER follows the tier and is never set per tenant
 -- (it lives in src/lib/tiers/features.ts). Only when the year starts is per
--- tenant, because tenants sign up on different days. It is meant to be set
--- by the system admin (e.g. to line it up with an agreement); until SYS-02
--- has a field for it, that is a one-row UPDATE.
+-- tenant, because tenants sign up on different days. The system admin sets
+-- it in SYS-02 (setTenantSmsPeriodStart), e.g. to line it up with an
+-- agreement.
 --
 -- EXISTING TENANTS START AT ZERO
 -- `add column ... default current_date` fills every existing row with the

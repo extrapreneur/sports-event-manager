@@ -3,8 +3,9 @@
  *
  * The allowance in YEARLY_SMS_ALLOWANCE is counted per subscription year, and
  * until payment exists (release 3.0) the year is anchored on
- * tenants.sms_period_start — a date per tenant, defaulting to the day the
- * tenant was created (existing tenants: the day N88's migration ran). The current period begins on
+ * tenants.sms_period_start — a date per tenant, set by the system admin in
+ * SYS-02 and defaulting to the day the tenant was created (existing tenants:
+ * the day N88's migration ran). The current period begins on
  * the most recent anniversary of that date and ends the day before the next.
  *
  * Nothing resets at the boundary. Usage is summed from sms_usage rows since
@@ -42,7 +43,8 @@ function anniversary(year: number, month: number, day: number): Date {
  *
  * A periodStart in the future is treated as an anchor like any other: the
  * period is the one ending on it. That errs towards counting more usage rather
- * than none; whatever sets the date should not accept a future one.
+ * than none, and is why SYS-02 (setTenantSmsPeriodStart) refuses a future
+ * date; only a hand-edited row can have one.
  *
  * Throws on a malformed date. The column is `date not null`, so that is a
  * programming error (a timestamp passed by mistake), not bad data.
