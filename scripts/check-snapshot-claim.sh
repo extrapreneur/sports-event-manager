@@ -78,8 +78,17 @@ fi
 # identical single-line statement. Reformatting is not a reason to skip a
 # snapshot, so the patterns below use `\s+` (which spans newlines) and the
 # exit status comes straight from python.
+#
+# The interpreter is python3 wherever it exists (Linux CI, the prod deploy,
+# macOS). Windows' Python installer provides only `python`, so fall back to
+# it there (B45). With neither present the name stays python3 and the call
+# fails closed exactly as before.
+PYTHON=python3
+if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
+  PYTHON=python
+fi
 set +e
-offenders=$(python3 - "${FILE}" <<'PY'
+offenders=$("${PYTHON}" - "${FILE}" <<'PY'
 import re, sys
 
 sql = open(sys.argv[1], encoding="utf-8").read()
