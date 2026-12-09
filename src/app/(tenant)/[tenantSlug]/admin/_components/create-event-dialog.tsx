@@ -14,6 +14,7 @@ import {
 } from '@heroui/react'
 import { parseDate } from '@internationalized/date'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { DatePicker, Input, Select } from '@/components/ui/form-fields'
 import { useTranslation } from '@/lib/i18n/client'
 import { toastError } from '@/lib/toast'
@@ -175,130 +176,131 @@ export function CreateEventDialog({
         }}
       >
         <ModalContent>
-          <ModalHeader>{t('events.createEvent.title')}</ModalHeader>
-          <ModalBody className="gap-4">
-            <Input
-              label={t('events.createEvent.name')}
-              value={name}
-              onValueChange={setName}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              isRequired
-              autoFocus
-              description={
-                nameTaken ? (
-                  <span className="text-status-pending-text">
-                    {t('events.createEvent.nameTaken')}
-                  </span>
-                ) : undefined
-              }
-            />
+          <ModalForm onSubmit={submit} isDisabled={!canSubmit}>
+            <ModalHeader>{t('events.createEvent.title')}</ModalHeader>
+            <ModalBody className="gap-4">
+              <Input
+                label={t('events.createEvent.name')}
+                value={name}
+                onValueChange={setName}
+                isRequired
+                autoFocus
+                description={
+                  nameTaken ? (
+                    <span className="text-status-pending-text">
+                      {t('events.createEvent.nameTaken')}
+                    </span>
+                  ) : undefined
+                }
+              />
 
-            {sources.length > 0 && (
-              <Select
-                label={t('events.createEvent.source')}
-                selectedKeys={[sourceId]}
-                disallowEmptySelection
-                onSelectionChange={(keys) => chooseSource(Array.from(keys)[0] as string)}
-              >
-                {[
-                  <SelectItem key={BLANK}>{t('events.createEvent.sourceBlank')}</SelectItem>,
-                  ...sources.map((s) => {
-                    const label =
-                      s.status === 'archived'
-                        ? t('events.createEvent.sourceArchived', { name: s.name })
-                        : s.name
-                    return (
-                      <SelectItem key={s.id} textValue={label}>
-                        {label}
-                      </SelectItem>
-                    )
-                  }),
-                ]}
-              </Select>
-            )}
-
-            {source && (
-              <div className="mt-1 border-t border-edge-soft pt-4">
-                <fieldset>
-                  <legend className="section-label mb-3">
-                    {t('events.createEvent.copyHeading')}
-                  </legend>
-                  <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
-                    {COPY_OPTIONS.map((option) => {
-                      const needs = REQUIRES[option]
-                      const blocked = !!needs && !copy[needs]
+              {sources.length > 0 && (
+                <Select
+                  label={t('events.createEvent.source')}
+                  selectedKeys={[sourceId]}
+                  disallowEmptySelection
+                  onSelectionChange={(keys) => chooseSource(Array.from(keys)[0] as string)}
+                >
+                  {[
+                    <SelectItem key={BLANK}>{t('events.createEvent.sourceBlank')}</SelectItem>,
+                    ...sources.map((s) => {
+                      const label =
+                        s.status === 'archived'
+                          ? t('events.createEvent.sourceArchived', { name: s.name })
+                          : s.name
                       return (
-                        <div key={option} className={option === 'stages' ? 'sm:col-span-2' : ''}>
-                          <Checkbox
-                            isSelected={copy[option] && !blocked}
-                            isDisabled={blocked}
-                            onValueChange={(on) => toggle(option, on)}
-                            classNames={{ label: 'text-[15px] text-ink-soft' }}
-                          >
-                            {t(`events.createEvent.copy.${option}`)}
-                            {blocked && (
-                              <span className="ml-1.5 text-xs text-ink-faint">
-                                {t(
-                                  needs === 'stages'
-                                    ? 'events.createEvent.copyNeedsStages'
-                                    : 'events.createEvent.copyNeedsWorkAreas'
-                                )}
-                              </span>
-                            )}
-                          </Checkbox>
-
-                          {option === 'stages' && needsDates && (
-                            <div className="mb-2 ml-7 mt-3 space-y-3 border-l-2 border-edge-soft pl-4">
-                              <p className="text-sm text-ink-label">
-                                {t('events.createEvent.stageDatesHint')}
-                              </p>
-                              {dated.map((stage) => (
-                                <DatePicker
-                                  key={stage.id}
-                                  label={stage.name}
-                                  aria-label={t('events.createEvent.stageDate', {
-                                    name: stage.name,
-                                  })}
-                                  value={dates[stage.id] ? parseDate(dates[stage.id]) : null}
-                                  onChange={(value) =>
-                                    value && changeDate(stage.id, value.toString())
-                                  }
-                                  isRequired
-                                />
-                              ))}
-                              {hasUndated && (
-                                <p className="text-xs text-ink-faint">
-                                  {t('events.createEvent.undatedStages')}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                        <SelectItem key={s.id} textValue={label}>
+                          {label}
+                        </SelectItem>
                       )
-                    })}
-                  </div>
-                </fieldset>
-              </div>
-            )}
+                    }),
+                  ]}
+                </Select>
+              )}
 
-            <p className="text-sm text-ink-label">
-              {t('events.createEvent.draftNote')}
-              {source && copy.officials && <> {t('events.createEvent.officialsNote')}</>}
-            </p>
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              variant="bordered"
-              className="rounded-control border-edge"
-              onPress={() => setOpen(false)}
-              isDisabled={isPending}
-            >
-              {t('events.cancel')}
-            </Button>
-            <Button color="primary" isDisabled={!canSubmit} isLoading={isPending} onPress={submit}>
-              {t('events.createEvent.create')}
-            </Button>
-          </ModalFooter>
+              {source && (
+                <div className="mt-1 border-t border-edge-soft pt-4">
+                  <fieldset>
+                    <legend className="section-label mb-3">
+                      {t('events.createEvent.copyHeading')}
+                    </legend>
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                      {COPY_OPTIONS.map((option) => {
+                        const needs = REQUIRES[option]
+                        const blocked = !!needs && !copy[needs]
+                        return (
+                          <div key={option} className={option === 'stages' ? 'sm:col-span-2' : ''}>
+                            <Checkbox
+                              isSelected={copy[option] && !blocked}
+                              isDisabled={blocked}
+                              onValueChange={(on) => toggle(option, on)}
+                              classNames={{ label: 'text-[15px] text-ink-soft' }}
+                            >
+                              {t(`events.createEvent.copy.${option}`)}
+                              {blocked && (
+                                <span className="ml-1.5 text-xs text-ink-faint">
+                                  {t(
+                                    needs === 'stages'
+                                      ? 'events.createEvent.copyNeedsStages'
+                                      : 'events.createEvent.copyNeedsWorkAreas'
+                                  )}
+                                </span>
+                              )}
+                            </Checkbox>
+
+                            {option === 'stages' && needsDates && (
+                              <div className="mb-2 ml-7 mt-3 space-y-3 border-l-2 border-edge-soft pl-4">
+                                <p className="text-sm text-ink-label">
+                                  {t('events.createEvent.stageDatesHint')}
+                                </p>
+                                {dated.map((stage) => (
+                                  <DatePicker
+                                    key={stage.id}
+                                    label={stage.name}
+                                    aria-label={t('events.createEvent.stageDate', {
+                                      name: stage.name,
+                                    })}
+                                    value={dates[stage.id] ? parseDate(dates[stage.id]) : null}
+                                    onChange={(value) =>
+                                      value && changeDate(stage.id, value.toString())
+                                    }
+                                    isRequired
+                                  />
+                                ))}
+                                {hasUndated && (
+                                  <p className="text-xs text-ink-faint">
+                                    {t('events.createEvent.undatedStages')}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </fieldset>
+                </div>
+              )}
+
+              <p className="text-sm text-ink-label">
+                {t('events.createEvent.draftNote')}
+                {source && copy.officials && <> {t('events.createEvent.officialsNote')}</>}
+              </p>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                variant="bordered"
+                className="rounded-control border-edge"
+                onPress={() => setOpen(false)}
+                isDisabled={isPending}
+              >
+                {t('events.cancel')}
+              </Button>
+              <Button type="submit" color="primary" isDisabled={!canSubmit} isLoading={isPending}>
+                {t('events.createEvent.create')}
+              </Button>
+            </ModalFooter>
+          </ModalForm>
         </ModalContent>
       </Modal>
     </>

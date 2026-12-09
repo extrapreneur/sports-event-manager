@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@heroui/react'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { Input, DateRangePicker } from '@/components/ui/form-fields'
 import { CalendarDateTime, type DateValue } from '@internationalized/date'
 import type { RangeValue } from '@react-types/shared'
@@ -119,7 +120,7 @@ export default function StageModal({ stage, onSave, onClose }: Props) {
     >
       <ModalContent>
         {(onModalClose) => (
-          <>
+          <ModalForm onSubmit={handleSave}>
             <ModalHeader className="text-sm font-semibold">
               {isAdd ? t('eventConfig.addStageTitle') : t('eventConfig.editStageTitle')}
             </ModalHeader>
@@ -263,11 +264,11 @@ export default function StageModal({ stage, onSave, onClose }: Props) {
               <Button variant="light" onPress={onModalClose}>
                 {t('eventConfig.cancel')}
               </Button>
-              <Button color="primary" onPress={handleSave}>
+              <Button type="submit" color="primary">
                 {t('eventConfig.saveStage')}
               </Button>
             </ModalFooter>
-          </>
+          </ModalForm>
         )}
       </ModalContent>
     </Modal>
