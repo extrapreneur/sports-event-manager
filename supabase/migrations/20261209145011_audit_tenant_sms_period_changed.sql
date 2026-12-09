@@ -19,9 +19,11 @@
 --             If zero, re-run the action CHECK block from
 --             20261126144947_participant_leave_event.sql. If non-zero, leave
 --             the wider CHECK in place rather than deleting audit rows.
---   Data:     no data loss — widening a CHECK rewrites no rows. Prod snapshot
---             still to be taken with scripts/ops/snapshot-prod-db.sh before
---             the prod push, and its filename written here.
+--   Data:     prod snapshot 20261209145011_pre-migration_2026-12-09T14-55-59Z.tar.gz
+--             (Azure Blob sportsevtmgrprodsnaps, container db-snapshots),
+--             taken by hand before the push; restore with
+--             scripts/ops/restore-prod-db.sh with that filename. No data
+--             loss expected — widening a CHECK rewrites no rows.
 --   Blast:    none. Before the new image, nothing writes the new value; if
 --             the image lands first, the date is still saved and only its
 --             audit row is rejected (logAuditEvent logs and swallows).
