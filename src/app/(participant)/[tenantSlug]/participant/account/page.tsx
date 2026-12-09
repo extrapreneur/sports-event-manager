@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { fetchOwnIceContact } from '@/lib/ice-contact-read'
 import { loadParticipantHome } from '@/lib/participants/participant-home'
 import { officialShiftsPath } from '@/lib/events/official-event'
+import { hasFeature } from '@/lib/tiers/features'
 import { ParticipantAccountForm } from './_components/participant-account-form'
 
 interface Props {
@@ -77,6 +78,7 @@ export default async function ParticipantAccountPage({ params }: Props) {
           raceResultsUrl: e.raceResultsUrl,
         }))}
         language={language}
+        feedbackInApp={hasFeature(tenant.tier, 'feedback')}
         officialHref={officialHref}
       />
     </div>

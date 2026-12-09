@@ -16,6 +16,7 @@ import {
   CalendarClock,
   MessageSquare,
   MessageSquareText,
+  Mail,
   Smartphone,
   UserCircle,
   LogOut,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react'
 import { PremiumBadge } from '@/components/ui/premium-badge'
 import { useTranslation } from '@/lib/i18n/client'
+import { supportMailto } from '@/lib/feedback/feedback'
 import { LogoutButton } from '@/components/logout-button'
 import type { OwnTenantLink } from '@/lib/navigation/own-tenant-links'
 
@@ -44,6 +46,10 @@ interface Props {
   // Premium, but greyed out and not a link. The page and its server actions
   // enforce the same tier independently.
   showParticipants: boolean
+  // N87: false on Standard. Feedback is then not a page but "Contact
+  // support", a mailto to SUPPORT_EMAIL in the same place. The page and
+  // POST /api/feedback refuse Standard independently.
+  feedbackInApp: boolean
   // B19: true when the caller also holds system_admin. The way back to /admin,
   // which an app on the home screen otherwise has no address bar to reach.
   showSystemAdmin: boolean
@@ -59,6 +65,7 @@ export function SidebarNav({
   adminLabel,
   showAccount,
   showParticipants,
+  feedbackInApp,
   showSystemAdmin,
   otherTenants,
 }: Props) {
@@ -69,6 +76,7 @@ export function SidebarNav({
   // way in.
   const { eventId } = useParams<{ eventId?: string }>()
   const { t } = useTranslation('admin')
+  const { t: tc } = useTranslation('common')
   const [collapsed, setCollapsed] = useState(false)
   // Drawer state for the phone menu. Separate from `collapsed`, which is the
   // desktop rail's own width preference and is persisted; this is transient.
@@ -378,10 +386,30 @@ export function SidebarNav({
           {eventId && navLink(`${eventBase}/help`, t('navigation.helpGuide'), CircleHelp, opts)}
           {/* N71: next to Help and guide. Shown with or without an event —
               an admin with no event yet may well have a question. */}
-          {navLink('admin/feedback', t('navigation.feedback'), MessageSquareText, {
-            ...opts,
-            search: feedbackSearch,
-          })}
+          {feedbackInApp ? (
+            navLink('admin/feedback', t('navigation.feedback'), MessageSquareText, {
+              ...opts,
+              search: feedbackSearch,
+            })
+          ) : (
+            // N87, Standard: a mailto in Feedback's place. A plain <a>, like
+            // System admin below: it leaves the app rather than routing in it.
+            <a
+              href={supportMailto(tc('feedback.support.mailSubject'))}
+              title={opts.isCollapsed ? tc('feedback.support.title') : undefined}
+              onClick={opts.onNavigate}
+              className={`flex items-center gap-3 px-6 py-2.5 text-[15px] text-ink-soft transition-colors hover:bg-gray-50 hover:text-ink ${
+                opts.isCollapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              <Mail className="size-[18px] shrink-0" strokeWidth={1.5} />
+              {!opts.isCollapsed && (
+                <span className="truncate" title={tc('feedback.support.title')}>
+                  {tc('feedback.support.title')}
+                </span>
+              )}
+            </a>
+          )}
           {/* The official surface for this same tenant. Shown to every admin,
               not gated on showAccount: access there comes from the admin role
               (see resolveOfficialSurfaceAccess), while an officials row only

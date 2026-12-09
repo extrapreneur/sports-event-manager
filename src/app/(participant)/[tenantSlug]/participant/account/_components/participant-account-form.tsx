@@ -49,6 +49,8 @@ interface Props {
   // The official surface, for a participant who is also an official here
   // ("Schedule section only if also an official"). null otherwise.
   officialHref: string | null
+  // N87: false on Standard — the feedback card becomes "Contact support".
+  feedbackInApp: boolean
 }
 
 // N43: ACCT-01, participant variant. Same autosave model as the official
@@ -69,6 +71,7 @@ export function ParticipantAccountForm({
   myRace,
   language,
   officialHref,
+  feedbackInApp,
 }: Props) {
   const { t } = useTranslation('official')
   const { t: tCommon } = useTranslation('common')
@@ -290,7 +293,7 @@ export function ParticipantAccountForm({
         </>
       ) : null}
 
-      <FeedbackLinkCard href={`/${tenantSlug}/participant/feedback`} />
+      <FeedbackLinkCard href={`/${tenantSlug}/participant/feedback`} inApp={feedbackInApp} />
 
       <p className="section-label mb-2.5">{t('account.privacyHeading')}</p>
       <a

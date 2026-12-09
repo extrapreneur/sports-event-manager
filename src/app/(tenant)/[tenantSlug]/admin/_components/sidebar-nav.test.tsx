@@ -36,7 +36,10 @@ vi.mock('@/components/logout-button', () => ({
   LogoutButton: ({ children }: { children: ReactNode }) => <button>{children}</button>,
 }))
 
-function renderNav(pathname: string, { showAccount = true, showSystemAdmin = true } = {}) {
+function renderNav(
+  pathname: string,
+  { showAccount = true, showSystemAdmin = true, feedbackInApp = true } = {}
+) {
   mockPathname.mockReturnValue(pathname)
   return render(
     <SidebarNav
@@ -44,6 +47,7 @@ function renderNav(pathname: string, { showAccount = true, showSystemAdmin = tru
       adminLabel="Admin"
       showAccount={showAccount}
       showParticipants
+      feedbackInApp={feedbackInApp}
       showSystemAdmin={showSystemAdmin}
       otherTenants={[]}
     />
@@ -139,6 +143,23 @@ describe('SidebarNav support group (N67)', () => {
     expect(url.searchParams.get('event')).toBe('e1')
   })
 
+  // N87: on Standard, Feedback's place holds a support mailto instead.
+  it('offers Contact support instead of Feedback on Standard', () => {
+    renderNav('/seed-klubben/admin/events/e1/dashboard', { feedbackInApp: false })
+    fireEvent.click(toggle())
+    expect(groupRows()).toEqual([
+      'navigation.account',
+      'navigation.helpGuide',
+      'feedback.support.title',
+      'navigation.officialView',
+      'navigation.systemAdminView',
+      'navigation.logOut',
+    ])
+    expect(screen.getByRole('link', { name: 'feedback.support.title' }).getAttribute('href')).toBe(
+      'mailto:support@viadalevent.se?subject=feedback.support.mailSubject'
+    )
+  })
+
   it('opens when client navigation lands on a support page', () => {
     const { rerender } = renderNav('/seed-klubben/admin/events/e1/dashboard')
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
@@ -149,6 +170,7 @@ describe('SidebarNav support group (N67)', () => {
         adminLabel="Admin"
         showAccount
         showParticipants
+        feedbackInApp
         showSystemAdmin
         otherTenants={[]}
       />

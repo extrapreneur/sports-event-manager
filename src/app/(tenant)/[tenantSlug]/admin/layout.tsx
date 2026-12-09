@@ -48,6 +48,10 @@ export async function SidebarChrome({
   // gate independently — hiding a link is not access control.
   const tenant = await getAdminTenant(tenantSlug)
   const showParticipants = tenant != null && hasFeature(tenant.tier, 'participants')
+  // N87: Feedback on Premium and up, a support mailto on Standard. Not the
+  // greyed-out Premium item Participants gets: Peter chose a working way to
+  // reach support over a locked one.
+  const feedbackInApp = tenant != null && hasFeature(tenant.tier, 'feedback')
 
   return (
     <SidebarNav
@@ -55,6 +59,7 @@ export async function SidebarChrome({
       adminLabel={adminLabel}
       showAccount={showAccount}
       showParticipants={showParticipants}
+      feedbackInApp={feedbackInApp}
       showSystemAdmin={showSystemAdmin}
       // B21: only tenants where the user is admin. An official-only row here
       // was labelled "Official view", next to the bottom link of the same name

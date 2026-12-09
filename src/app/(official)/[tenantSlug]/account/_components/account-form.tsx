@@ -61,6 +61,8 @@ interface AccountFormProps {
    * admin has Feedback in the sidebar.
    */
   feedbackHref?: string | null
+  /** N87: false on Standard — the feedback card becomes "Contact support". */
+  feedbackInApp?: boolean
 }
 
 export default function AccountForm({
@@ -79,6 +81,7 @@ export default function AccountForm({
   vapidPublicKey = null,
   iceContact = null,
   feedbackHref = null,
+  feedbackInApp = true,
 }: AccountFormProps) {
   const { t } = useTranslation(i18nNamespace)
   // The section heading is shared with every other language control in the
@@ -483,7 +486,7 @@ export default function AccountForm({
 
             A plain <a> with target="_blank", matching the invite forms: the
             page is a document to read, not a step in this screen's flow. */}
-        {feedbackHref && <FeedbackLinkCard href={feedbackHref} />}
+        {feedbackHref && <FeedbackLinkCard href={feedbackHref} inApp={feedbackInApp} />}
 
         <p className={`section-label ${isDesktop ? 'mb-3.5' : 'mb-2.5'}`}>
           {t('account.privacyHeading')}

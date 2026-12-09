@@ -171,3 +171,23 @@ describe('publish (N36)', () => {
     expect(sqlTiers).toEqual(tiersWithFeature('publish'))
   })
 })
+
+describe('feedback (N87)', () => {
+  it('is Premium and up', () => {
+    expect(tiersWithFeature('feedback')).toEqual(['premium', 'professional'])
+  })
+
+  // can_insert_feedback spells the same tiers out in SQL. Read the migration
+  // that defines it and fail if the two drift — otherwise the menu could offer
+  // feedback to a tier whose inserts the database refuses, or the reverse.
+  it('matches the tier list can_insert_feedback checks in SQL', () => {
+    const sql = readFileSync(
+      join(process.cwd(), 'supabase/migrations/20261209091704_feedback_tier_gate.sql'),
+      'utf8'
+    )
+    const match = sql.match(/t\.tier in \(([^)]*)\)/)
+    expect(match).not.toBeNull()
+    const sqlTiers = match![1].split(',').map((s) => s.trim().replace(/'/g, ''))
+    expect(sqlTiers).toEqual(tiersWithFeature('feedback'))
+  })
+})

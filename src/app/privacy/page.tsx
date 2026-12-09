@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { getCurrentUser } from '@/lib/auth/tenant'
+import { SUPPORT_EMAIL } from '@/lib/feedback/feedback'
 
 export const metadata: Metadata = {
   title: 'Privacy policy — Sports Event Manager',
@@ -39,6 +40,13 @@ export default async function PrivacyPage() {
       key: 'retention',
       heading: t('privacyPage.retentionHeading'),
       body: t('privacyPage.retentionBody'),
+    },
+    {
+      // N87: the support mailbox is the contact for everyone. On Standard it
+      // is also the only way to reach us, since in-app feedback is Premium+.
+      key: 'contact',
+      heading: t('privacyPage.contactHeading'),
+      body: t('privacyPage.contactBody', { email: SUPPORT_EMAIL }),
     },
   ]
 

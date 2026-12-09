@@ -20,6 +20,11 @@ export type Tier = (typeof TIER_ORDER)[number]
 export const TIER_FEATURES = {
   // EVT-01's colour theme picker. Standard tenants render DEFAULT_TENANT_PALETTE.
   colorTheme: 'premium',
+  // N87: N71's in-app feedback (send, and see your own and its status).
+  // Standard gets a mailto to SUPPORT_EMAIL in the same places instead. The
+  // SQL half is can_insert_feedback (migration 20261209091704), which spells
+  // out the same tiers — features.test.ts keeps the two in step.
+  feedback: 'premium',
   // N18's read-only mobile schedule, for checking coverage on site. SCHED-01's
   // editable grid is not gated — this is the phone-shaped companion to it.
   mobileSchedule: 'premium',

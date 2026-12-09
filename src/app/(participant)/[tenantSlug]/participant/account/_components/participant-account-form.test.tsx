@@ -62,6 +62,7 @@ const baseProps = {
   ],
   language: 'en' as const,
   officialHref: null,
+  feedbackInApp: true,
 }
 
 beforeEach(() => {
@@ -134,5 +135,23 @@ describe('ParticipantAccountForm', () => {
     expect(
       screen.getByText('participant.account.myShifts').closest('a')?.getAttribute('href')
     ).toBe('/viadal/events')
+  })
+
+  // N87: Premium and up sends feedback in the app; Standard gets a mailto.
+  it('links to Feedback on a tier that includes it', () => {
+    render(<ParticipantAccountForm {...baseProps} />)
+
+    expect(screen.getByText('feedback.link.title').closest('a')?.getAttribute('href')).toBe(
+      '/viadal/participant/feedback'
+    )
+    expect(screen.queryByText('feedback.support.title')).toBeNull()
+  })
+
+  it('offers a support mailto instead of Feedback on Standard', () => {
+    render(<ParticipantAccountForm {...baseProps} feedbackInApp={false} />)
+
+    const href = screen.getByText('feedback.support.title').closest('a')?.getAttribute('href')
+    expect(href).toBe('mailto:support@viadalevent.se?subject=feedback.support.mailSubject')
+    expect(screen.queryByText('feedback.link.title')).toBeNull()
   })
 })
