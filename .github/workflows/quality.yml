@@ -94,6 +94,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Linux hands out ephemeral ports from 32768-60999 by default, which
+      # contains every port the Supabase stack binds (config.toml uses
+      # 54320-54329). An outbound connection can be given one of them as its
+      # local port, and `supabase start` then fails with "failed to bind host
+      # port ... address already in use". Seen 2026-11-10 (54324), 2026-12-01
+      # (54322), 2026-12-03 (54324) and 2026-12-09 (54324, B46).
+      #
+      # Ending the range at 49999 keeps the whole block clear, but only for
+      # sockets opened AFTER this step. On 2026-12-09 it ran (after checkout,
+      # npm ci and the CLI install) and both start attempts still found 54324
+      # taken, 25s apart: a connection opened earlier and still open. Hence
+      # first in the job now, which shrinks that window but cannot close it
+      # (the runner's own connections start before any step). The start step
+      # below therefore also leaves out the services that only add ports.
+      - name: Keep ephemeral ports clear of the Supabase stack
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
+
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -117,24 +134,25 @@ jobs:
           # gate depends on — that flag only exists from v2.100.0 onward.
           version: 2.116.0
 
-      # Linux hands out ephemeral ports from 32768-60999 by default, which
-      # contains every port the Supabase stack binds (54321-54324 and 54327
-      # here; config.toml uses 54320-54329). An outbound connection made
-      # while Docker pulls images can be given one of them as its local
-      # port, and `supabase start` then fails with "failed to bind host port
-      # ... address already in use". Seen 2026-11-10 (54324), 2026-12-01
-      # (54322) and 2026-12-03 (54324), each on a fresh ubuntu-latest runner.
-      # Ending the range at 49999 keeps the whole 54320-54329 block clear.
-      - name: Keep ephemeral ports clear of the Supabase stack
-        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
-
       - name: Start local Supabase stack
         # One retry in case a port is still taken despite the step above.
         # Images are cached by the first attempt, so the second one makes few
-        # outbound connections.
+        # outbound connections. A port held by a connection that outlives the
+        # 10s pause fails both attempts; the diagnostic below then names it.
         run: |
+          # Not used by any test, and each binds a host port of its own that
+          # can collide (B46): studio 54323, mailpit 54324, logflare 54327
+          # (vector only ships logs to logflare). Left with api 54321 and db
+          # 54322, which the tests need.
+          EXCLUDE=studio,mailpit,logflare,vector
           for attempt in 1 2; do
-            supabase start && exit 0
+            supabase start -x "$EXCLUDE" && exit 0
+            # Name what holds the block, so the next occurrence says whether
+            # it is a leftover container or a connection from the runner.
+            echo "::group::Supabase port block 54320-54329 after attempt $attempt"
+            sudo ss -tanp | awk 'NR == 1 || $4 ~ /:5432[0-9]$/'
+            docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+            echo "::endgroup::"
             if [ "$attempt" = 2 ]; then
               echo "::error::supabase start failed twice"
               exit 1
@@ -195,6 +213,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # First in the job — see the same step in the integration job above.
+      - name: Keep ephemeral ports clear of the Supabase stack
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
+
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -286,10 +308,6 @@ jobs:
           # this is not `latest`.
           version: 2.116.0
 
-      # Same reason as in the integration job above.
-      - name: Keep ephemeral ports clear of the Supabase stack
-        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49999"
-
       - name: Start local Supabase stack
         env:
           # config.toml reads the Twilio token through env() and `supabase
@@ -299,8 +317,19 @@ jobs:
           SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN: dummy
         # Same retry as in the integration job above.
         run: |
+          # Not used by any test, and each binds a host port of its own that
+          # can collide (B46): studio 54323, mailpit 54324, logflare 54327
+          # (vector only ships logs to logflare). Left with api 54321 and db
+          # 54322, which the tests need.
+          EXCLUDE=studio,mailpit,logflare,vector
           for attempt in 1 2; do
-            supabase start && exit 0
+            supabase start -x "$EXCLUDE" && exit 0
+            # Name what holds the block, so the next occurrence says whether
+            # it is a leftover container or a connection from the runner.
+            echo "::group::Supabase port block 54320-54329 after attempt $attempt"
+            sudo ss -tanp | awk 'NR == 1 || $4 ~ /:5432[0-9]$/'
+            docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+            echo "::endgroup::"
             if [ "$attempt" = 2 ]; then
               echo "::error::supabase start failed twice"
               exit 1
