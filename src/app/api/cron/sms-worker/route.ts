@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
 
   const bodyById = new Map((announcementRows ?? []).map((a) => [a.id, a.body]))
 
-  // N24: the monthly SMS spend cap, resolved once per distinct tenant in this
+  // N24/N88: the SMS allowance, resolved once per distinct tenant in this
   // batch rather than once per message. A batch is up to 100 rows and may mix
   // tenants; checking per row would mean up to 100 usage queries per tick to
   // answer at most a handful of distinct questions.
@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
   const tenantIds = [...new Set(batch.map((row) => row.tenant_id))]
   const { data: tenantRows, error: tenantsError } = await service
     .from('tenants')
-    .select('id, tier, sms_sender_id')
+    .select('id, tier, sms_sender_id, sms_period_start')
     .in('id', tenantIds)
 
   if (tenantsError) {
@@ -120,17 +120,15 @@ export async function POST(request: NextRequest) {
       service,
       tenantId,
       tier: tenantById.get(tenantId)?.tier ?? '',
+      periodStart: tenantById.get(tenantId)?.sms_period_start ?? null,
       op: 'POST /api/cron/sms-worker',
     })
 
     if (status?.exceeded) {
       cappedTenants.add(tenantId)
       logger.warn(
-        `Announcement SMS blocked by N24 monthly cap: tenant=${tenantId} ` +
-          `spent=${status.spentAmount} cap=${status.capAmount}` +
-          (status.usingFallbackRate
-            ? ' (built-in per-segment rate, SMS_COST_PER_SEGMENT unset)'
-            : '')
+        `Announcement SMS blocked by N88 SMS allowance: tenant=${tenantId} ` +
+          `used=${status.used} allowance=${status.allowance}`
       )
     }
   }
@@ -148,8 +146,8 @@ export async function POST(request: NextRequest) {
   // dropped rather than delayed. Not left as 'sending': claim_sms_queue_batch
   // flipped them on claim, and a row abandoned in 'sending' is reclaimed only
   // by the stale-row path, if at all. 'pending' with attempts untouched means
-  // they simply wait, and go out on the first tick after the month rolls over
-  // or the tier changes.
+  // they simply wait, and go out on the first tick after the next period
+  // starts or the tier changes.
   //
   // The queue is bounded and these rows keep being re-claimed each tick while
   // the cap holds, which is wasted work but bounded and visible in `deferred`.
@@ -348,7 +346,7 @@ export async function POST(request: NextRequest) {
   // warning straight away rather than on the next tick. Never throws.
   const capWarnings = await sendSmsCapWarnings({ service, client, fromNumber })
 
-  // `deferred` counts rows held back by a tenant's monthly cap (N24). They are
+  // `deferred` counts rows held back by a tenant's SMS allowance (N88). They are
   // still queued and will go out once the cap clears — distinct from `failed`.
   // `capWarnings` is how many tenants were sent the N32 90% warning.
   return NextResponse.json({ sent, failed, retried, deferred, capWarnings })

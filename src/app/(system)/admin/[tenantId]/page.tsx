@@ -11,7 +11,7 @@ import { TenantAdminsSection } from './_components/tenant-admins-section'
 import { TenantSmsSection } from './_components/tenant-sms-section'
 import { listTenantAdmins } from '@/lib/auth/tenant-admins'
 import { maxTenantAdmins } from '@/lib/tiers/features'
-import { dateLocaleFor, EVENT_TIME_ZONE } from '@/lib/i18n/date-locale'
+import { dateLocaleFor, EVENT_TIME_ZONE, formatDay } from '@/lib/i18n/date-locale'
 import { readSmsCapStatus } from '@/lib/sms/cap'
 
 interface Props {
@@ -29,7 +29,7 @@ export default async function TenantDetailPage({ params }: Props) {
   const supabase = await createSupabaseServerClient()
   const { data: tenant } = await supabase
     .from('tenants')
-    .select('id, name, is_active, tier, sms_sender_id')
+    .select('id, name, is_active, tier, sms_sender_id, sms_period_start')
     .eq('id', tenantId)
     .maybeSingle()
 
@@ -37,13 +37,14 @@ export default async function TenantDetailPage({ params }: Props) {
 
   const admins = await listTenantAdmins(tenant.id, tenant.tier)
 
-  // N24: this month's spend for this tenant. Service client because
+  // N24/N88: this subscription year's SMS for this tenant. Service client because
   // sms_usage is revoked from `authenticated`; the system-admin check above
   // has already passed.
   const smsUsage = await readSmsCapStatus({
     service: createSupabaseServiceClient(),
     tenantId: tenant.id,
     tier: tenant.tier,
+    periodStart: tenant.sms_period_start,
     op: 'GET /(system)/admin/[tenantId]',
   })
 
@@ -87,11 +88,14 @@ export default async function TenantDetailPage({ params }: Props) {
             usage={smsUsage}
             language={language}
             title={t('systemAdmin.smsUsageTitle')}
-            spentLabel={t('systemAdmin.smsSpent')}
-            capLabel={t('systemAdmin.smsCap')}
-            segmentsLabel={t('systemAdmin.smsSegments')}
+            usedLabel={t('systemAdmin.smsUsed')}
+            allowanceLabel={t('systemAdmin.smsAllowance')}
+            periodLabel={t('systemAdmin.smsPeriod')}
+            costLabel={t('systemAdmin.smsEstimatedCost')}
             statusLabel={t('systemAdmin.smsWithinCap')}
-            blockedHint={t('systemAdmin.smsBlockedHint')}
+            blockedHint={t('systemAdmin.smsBlockedHint', {
+              date: smsUsage ? formatDay(smsUsage.period.end, language) : '',
+            })}
             unavailableHint={t('systemAdmin.smsUnavailable')}
             estimateHint={smsUsage?.usingFallbackRate ? t('systemAdmin.smsEstimated') : undefined}
           />

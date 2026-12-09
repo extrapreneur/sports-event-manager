@@ -118,7 +118,11 @@ describe('POST /api/officials/[id]/resend', () => {
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsBuilder)
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: { invite_token: 'tok-new' } }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
 
@@ -171,7 +175,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -246,7 +252,11 @@ describe('POST /api/officials/[id]/resend', () => {
           data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
         })
       )
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: { invite_token: 'tok-new' } }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
     messagesCreate.mockResolvedValueOnce({ sid: 'SM1', numSegments: '2' })
@@ -276,7 +286,11 @@ describe('POST /api/officials/[id]/resend', () => {
           data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
         })
       )
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: { invite_token: 'tok-new' } }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
     messagesCreate.mockRejectedValueOnce(Object.assign(new Error('nope'), { code: 21211 }))
@@ -312,7 +326,11 @@ describe('POST /api/officials/[id]/resend', () => {
           data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
         })
       )
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: { invite_token: 'tok-new' } }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
 
@@ -338,7 +356,11 @@ describe('POST /api/officials/[id]/resend', () => {
           data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
         })
       )
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: null }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
 
@@ -361,7 +383,11 @@ describe('POST /api/officials/[id]/resend', () => {
           data: { id: 'off-1', name: 'Anna', phone: '+46701234567', invite_status: 'invited' },
         })
       )
-      .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier: 'professional' } }))
+      .mockReturnValueOnce(
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
+      )
       .mockReturnValueOnce(chain({ data: null }))
     vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
 
@@ -382,7 +408,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -411,7 +439,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -452,7 +482,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -488,7 +520,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -534,7 +568,9 @@ describe('POST /api/officials/[id]/resend', () => {
         data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
       })
       const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-      const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+      const tenantsBuilder = chain({
+        data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+      })
       const fromMock = vi.fn()
       fromMock
         .mockReturnValueOnce(officialsSelectBuilder)
@@ -571,7 +607,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -642,7 +680,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -667,7 +707,9 @@ describe('POST /api/officials/[id]/resend', () => {
       data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
     })
     const officialsUpdateBuilder = chain({ data: { invite_token: 'tok-new' } })
-    const tenantsBuilder = chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+    const tenantsBuilder = chain({
+      data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+    })
     const fromMock = vi.fn()
     fromMock
       .mockReturnValueOnce(officialsSelectBuilder)
@@ -680,8 +722,8 @@ describe('POST /api/officials/[id]/resend', () => {
     expect(releaseInviteRateLimit).not.toHaveBeenCalled()
   })
 
-  // N24: the monthly SMS spend cap.
-  describe('N24 monthly spend cap', () => {
+  // N24/N88: the yearly SMS allowance.
+  describe('N24/N88 SMS allowance', () => {
     function cappedService(rows: Record<string, unknown>[]) {
       vi.mocked(createSupabaseServiceClient).mockReturnValue({
         from: () => ({
@@ -705,7 +747,9 @@ describe('POST /api/officials/[id]/resend', () => {
             data: { id: 'off-1', name: 'Anna', phone: '46701234567', invite_status: 'invited' },
           })
         )
-        .mockReturnValueOnce(chain({ data: { name: 'Viadal 2026', tier } }))
+        .mockReturnValueOnce(
+          chain({ data: { name: 'Viadal 2026', tier, sms_period_start: '2026-01-01' } })
+        )
         .mockReturnValueOnce(officialsUpdateBuilder)
       vi.mocked(createSupabaseServerClient).mockReturnValue({ from: fromMock } as never)
       return officialsUpdateBuilder

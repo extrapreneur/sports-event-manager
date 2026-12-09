@@ -160,7 +160,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // reading them here keeps it to one query.
   const { data: tenant, error: tenantError } = await supabase
     .from('tenants')
-    .select('name, tier, sms_sender_id')
+    .select('name, tier, sms_sender_id, sms_period_start')
     .eq('id', parsed.data.tenantId)
     .single()
 
@@ -176,34 +176,32 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     })
   }
 
-  // N24: the monthly SMS spend cap, checked BEFORE the token is rotated.
+  // N24/N88: the SMS allowance, checked BEFORE the token is rotated.
   //
   // Position matters more here than anywhere else the cap is enforced. The
   // rotation below deliberately kills the previous invite link, and that
   // cannot be undone. Blocking after it would leave the official with a dead
   // link and no replacement — strictly worse than if the admin had never
   // pressed resend. Checked here, a capped resend changes nothing at all: the
-  // existing link keeps working until the month rolls over.
+  // existing link keeps working until the next period starts.
   const capStatus = await readSmsCapStatus({
     service: createSupabaseServiceClient(),
     tenantId: parsed.data.tenantId,
     tier: tenant?.tier ?? '',
+    periodStart: tenant?.sms_period_start ?? null,
     op: 'POST /api/officials/[id]/resend',
   })
 
   if (capStatus?.exceeded) {
     // 429, not 502: nothing failed. The send was refused on purpose, and the
-    // condition clears on its own at the start of next month — which is what
+    // condition clears on its own when the next period starts — which is what
     // 429 means and 502 does not.
     await releaseInviteRateLimit(parsed.data.tenantId, rateLimitPhone)
     logger.warn(
-      `Invite resend blocked by N24 monthly cap: tenant=${parsed.data.tenantId} ` +
-        `spent=${capStatus.spentAmount} cap=${capStatus.capAmount}` +
-        (capStatus.usingFallbackRate
-          ? ' (built-in per-segment rate, SMS_COST_PER_SEGMENT unset)'
-          : '')
+      `Invite resend blocked by N88 SMS allowance: tenant=${parsed.data.tenantId} ` +
+        `used=${capStatus.used} allowance=${capStatus.allowance}`
     )
-    return NextResponse.json({ error: 'Monthly SMS limit reached' }, { status: 429 })
+    return NextResponse.json({ error: 'SMS allowance reached' }, { status: 429 })
   }
 
   // Regenerate the token as well as the expiry, so the old link is genuinely revoked

@@ -74,12 +74,31 @@ function openEvent(status = 'published', tier = 'premium') {
   return chain({ data: { status, tenants: { tier } }, error: null })
 }
 
+// N88: the route reads the tenant's tier before anything else, to decide
+// whether announcements go out as SMS. Answered here rather than in every
+// test's positional from() queue, so those queues — and their NthCalledWith
+// assertions — stay about the tables each test is about. Premium by default:
+// the tier that sends SMS.
+let tenantTier: string | null = 'premium'
+let tenantReadError: unknown = null
+function withTenant(fromMock: (table: string) => unknown) {
+  return (table: string) =>
+    table === 'tenants'
+      ? chain({
+          data: tenantTier === null ? null : { tier: tenantTier },
+          error: tenantReadError,
+        })
+      : fromMock(table)
+}
+
 // Registered by the tests that stub console.error, and always undone in afterEach: an
 // assertion that fails mid-test must not leave console stubbed for every test after it.
 let restoreConsoleError: (() => void) | undefined
 
 beforeEach(() => {
   vi.clearAllMocks()
+  tenantTier = 'premium'
+  tenantReadError = null
 })
 
 afterEach(() => {
@@ -125,7 +144,7 @@ describe('POST /api/announcements', () => {
       .fn()
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
@@ -149,7 +168,7 @@ describe('POST /api/announcements', () => {
     } as never)
     vi.mocked(resolveRequestEventId).mockResolvedValueOnce(null)
     const fromMock = vi.fn()
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
@@ -171,7 +190,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     restoreConsoleError = () => consoleWarnSpy.mockRestore()
@@ -201,7 +220,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
     const responseBody = await res.json()
@@ -231,7 +250,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'participants', body: 'Hej!' }))
 
@@ -250,7 +269,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(openEvent())
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'participants', body: 'Hej!' }))
 
@@ -266,7 +285,9 @@ describe('POST /api/announcements', () => {
       } as never)
       const fromMock = vi.fn()
       for (const b of builders) fromMock.mockReturnValueOnce(b)
-      vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+      vi.mocked(createSupabaseServerClient).mockResolvedValue({
+        from: withTenant(fromMock),
+      } as never)
       return fromMock
     }
 
@@ -360,7 +381,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(openEvent())
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'participants', body: 'Hej!' }))
 
@@ -387,7 +408,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValue(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'participants', body: 'Hej!' }))
 
@@ -402,7 +423,7 @@ describe('POST /api/announcements', () => {
       role: 'tenant_admin',
     } as never)
     const fromMock = vi.fn().mockReturnValueOnce(chain({ data: null, error: { message: 'boom' } }))
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
@@ -426,7 +447,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
     const responseBody = await res.json()
@@ -461,7 +482,7 @@ describe('POST /api/announcements', () => {
       .fn()
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
     const responseBody = await res.json()
@@ -484,7 +505,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     restoreConsoleError = () => consoleErrorSpy.mockRestore()
@@ -511,7 +532,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
@@ -522,7 +543,7 @@ describe('POST /api/announcements', () => {
       action: 'announcement_published',
       targetType: 'announcement',
       targetId: 'ann-1',
-      detail: { channel: 'officials', recipientCount: 2, queued: true },
+      detail: { channel: 'officials', recipientCount: 2, queued: true, sms: true },
     })
   })
 
@@ -537,12 +558,14 @@ describe('POST /api/announcements', () => {
       .fn()
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
     expect(logAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: { channel: 'officials', recipientCount: 0, queued: true } })
+      expect.objectContaining({
+        detail: { channel: 'officials', recipientCount: 0, queued: true, sms: true },
+      })
     )
   })
 
@@ -556,7 +579,7 @@ describe('POST /api/announcements', () => {
       .fn()
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(chain({ data: null, error: { message: 'boom' } }))
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
 
@@ -576,7 +599,7 @@ describe('POST /api/announcements', () => {
       .mockReturnValueOnce(recipientsBuilder)
       .mockReturnValueOnce(insertBuilder)
       .mockReturnValueOnce(queueBuilder)
-    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: withTenant(fromMock) } as never)
 
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     restoreConsoleError = () => consoleErrorSpy.mockRestore()
@@ -586,7 +609,7 @@ describe('POST /api/announcements', () => {
     expect(res.status).toBe(500)
     expect(logAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        detail: { channel: 'officials', recipientCount: 1, queued: false },
+        detail: { channel: 'officials', recipientCount: 1, queued: false, sms: true },
       })
     )
   })
@@ -607,7 +630,9 @@ describe('POST /api/announcements', () => {
         .mockReturnValueOnce(chain({ data: [{ phone: '46701111111' }], error: null }))
         .mockReturnValueOnce(chain({ data: { id: 'ann-1' }, error: null }))
         .mockReturnValueOnce(chain(queueResult))
-      vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
+      vi.mocked(createSupabaseServerClient).mockResolvedValue({
+        from: withTenant(fromMock),
+      } as never)
     }
 
     it("pushes an officials announcement to the event's devices after responding", async () => {
@@ -654,5 +679,85 @@ describe('POST /api/announcements', () => {
       expect(res.status).toBe(500)
       expect(sendAnnouncementPush).not.toHaveBeenCalled()
     })
+  })
+
+  // N88 (P6): Standard includes SMS for official invitations only.
+  describe('Standard tier', () => {
+    function publishOnStandard() {
+      tenantTier = 'standard'
+      vi.mocked(requireTenantAdmin).mockResolvedValue({
+        user: { id: 'admin-1' },
+        role: 'tenant_admin',
+      } as never)
+      const recipientsBuilder = chain({
+        data: [{ phone: '46701111111' }, { phone: '46702222222' }],
+        error: null,
+      })
+      const insertBuilder = chain({ data: { id: 'ann-1' }, error: null })
+      const fromMock = vi
+        .fn()
+        .mockReturnValueOnce(recipientsBuilder)
+        .mockReturnValueOnce(insertBuilder)
+      vi.mocked(createSupabaseServerClient).mockResolvedValue({
+        from: withTenant(fromMock),
+      } as never)
+      return { fromMock, insertBuilder }
+    }
+
+    it('publishes the announcement but queues no SMS', async () => {
+      const { fromMock, insertBuilder } = publishOnStandard()
+
+      const res = await POST(
+        makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' })
+      )
+
+      expect(res.status).toBe(202)
+      expect(await res.json()).toEqual({ announcementId: 'ann-1', queued: 0 })
+      // Officials still read it in the app (ANN-01).
+      expect(insertBuilder.insert).toHaveBeenCalled()
+      expect(fromMock).not.toHaveBeenCalledWith('sms_queue')
+    })
+
+    it('records in the audit log that no SMS went out', async () => {
+      publishOnStandard()
+
+      await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
+
+      expect(logAuditEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          detail: { channel: 'officials', recipientCount: 2, queued: true, sms: false },
+        })
+      )
+    })
+
+    // The web-message half of P6: push is not tier-gated (N31, not in N88).
+    it('still pushes to the officials', async () => {
+      publishOnStandard()
+
+      await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
+      await runScheduledWork()
+
+      expect(sendAnnouncementPush).toHaveBeenCalled()
+    })
+  })
+
+  it('answers 500 without recording anything when the tier cannot be read', async () => {
+    // Guessing either way is wrong: "no SMS" silently drops a Premium
+    // tenant's texts, "SMS" bills a Standard tenant for what it excludes.
+    tenantReadError = { message: 'boom' }
+    tenantTier = null
+    vi.mocked(requireTenantAdmin).mockResolvedValue({
+      user: { id: 'admin-1' },
+      role: 'tenant_admin',
+    } as never)
+    const fromMock = vi.fn()
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      from: withTenant(fromMock),
+    } as never)
+
+    const res = await POST(makeRequest({ tenantId: TENANT_ID, channel: 'officials', body: 'Hej!' }))
+
+    expect(res.status).toBe(500)
+    expect(fromMock).not.toHaveBeenCalled()
   })
 })
