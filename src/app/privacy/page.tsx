@@ -1,14 +1,81 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { getCurrentUser } from '@/lib/auth/tenant'
-import { SUPPORT_EMAIL } from '@/lib/feedback/feedback'
 
 export const metadata: Metadata = {
   title: 'Privacy policy — Sports Event Manager',
   // N64: the root layout is noindex; this page is public and opts in.
   robots: { index: true, follow: true },
+}
+
+// A paragraph is either plain body text, or a short bold lead ("Profile
+// photo.") followed by its explanation — the legal text uses both shapes.
+type Paragraph = { lead?: string; body: string }
+
+// The policy's structure lives here, its words in the locale files under
+// privacyPage.sections.<section>.<key>. Adding a paragraph means one key in
+// each locale plus one entry below; locale-parity.test.ts catches a key that
+// was added to only one language.
+const SECTIONS: { key: string; paragraphs: Paragraph[] }[] = [
+  { key: 'controller', paragraphs: [{ body: 'p1' }, { body: 'p2' }, { body: 'p3' }] },
+  { key: 'storage', paragraphs: [{ body: 'p1' }, { body: 'p2' }] },
+  {
+    key: 'visibility',
+    paragraphs: [
+      { lead: 'photoLead', body: 'photoBody' },
+      { lead: 'shiftsLead', body: 'shiftsBody' },
+      { lead: 'iceLead', body: 'iceBody' },
+    ],
+  },
+  {
+    key: 'participants',
+    paragraphs: [
+      { lead: 'startListLead', body: 'startListBody' },
+      { lead: 'claimListLead', body: 'claimListBody' },
+      { lead: 'claimingLead', body: 'claimingBody' },
+      { lead: 'leavingLead', body: 'leavingBody' },
+    ],
+  },
+  { key: 'tournaments', paragraphs: [{ body: 'p1' }] },
+  { key: 'feedback', paragraphs: [{ body: 'p1' }] },
+  { key: 'tasks', paragraphs: [{ body: 'p1' }] },
+  { key: 'subprocessors', paragraphs: [{ body: 'p1' }] },
+]
+
+const LINK_CLASS =
+  'rounded-sm font-medium text-ink-soft underline decoration-edge decoration-1 underline-offset-4 transition-colors hover:text-ink hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+
+// Turns e-mail addresses into mailto links: the policy tells the reader to
+// write to privacy@/support@, so the address should be one tap away.
+function linkifyEmails(text: string, keyPrefix: string): ReactNode[] {
+  return text.split(/([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g).map((part, i) =>
+    i % 2 === 1 ? (
+      <a key={`${keyPrefix}-${i}`} href={`mailto:${part}`} className={LINK_CLASS}>
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  )
+}
+
+// The only markup the locale strings may carry is <strong>, for the two
+// mid-sentence emphases (who is controller, who is processor). Parsed here
+// rather than with dangerouslySetInnerHTML so a translation can never inject
+// anything else into the page.
+function renderInline(text: string): ReactNode[] {
+  return text.split(/<strong>(.*?)<\/strong>/g).flatMap((part, i) =>
+    i % 2 === 1 ? (
+      <strong key={`s-${i}`} className="font-semibold text-ink">
+        {part}
+      </strong>
+    ) : (
+      linkifyEmails(part, `t-${i}`)
+    )
+  )
 }
 
 // Reached signed out as often as signed in: it is linked from sign-in and from
@@ -26,59 +93,39 @@ export default async function PrivacyPage() {
   // getUserLanguage above already resolved the same memoised user.
   const signedIn = (await getCurrentUser()) != null
 
-  // Each block is a question someone actually arrives with, rather than a
-  // heading lifted from the legal text. Kept as data so the draft notice and
-  // the final copy can swap without touching the layout.
-  const sections = [
-    { key: 'data', heading: t('privacyPage.dataHeading'), body: t('privacyPage.dataBody') },
-    {
-      key: 'purpose',
-      heading: t('privacyPage.purposeHeading'),
-      body: t('privacyPage.purposeBody'),
-    },
-    {
-      key: 'retention',
-      heading: t('privacyPage.retentionHeading'),
-      body: t('privacyPage.retentionBody'),
-    },
-    {
-      // N87: the support mailbox is the contact for everyone. On Standard it
-      // is also the only way to reach us, since in-app feedback is Premium+.
-      key: 'contact',
-      heading: t('privacyPage.contactHeading'),
-      body: t('privacyPage.contactBody', { email: SUPPORT_EMAIL }),
-    },
-  ]
-
   return (
     <main className="mx-auto w-full max-w-prose px-6 pb-20 pt-16">
       <h1 className="page-title">{t('privacyPage.title')}</h1>
 
-      {/* The draft state is the first thing to say, not a footnote: someone
-          reading this to decide whether to hand over a phone number should
-          know up front that it is not the final text. */}
-      <div className="mt-6 rounded-card border-1 border-status-pending-text/20 bg-status-pending-bg/60 px-5 py-4">
-        <p className="text-xs font-bold uppercase tracking-label-wide text-status-pending-text">
-          {t('privacyPage.draftBadge')}
-        </p>
-        <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">
-          {t('privacyPage.draftBody')}
-        </p>
+      <div className="mt-10 space-y-11">
+        {SECTIONS.map((section) => {
+          const prefix = `privacyPage.sections.${section.key}`
+          return (
+            <section key={section.key} aria-labelledby={`privacy-${section.key}`}>
+              <h2
+                id={`privacy-${section.key}`}
+                className="text-[17px] font-bold tracking-tight text-ink"
+              >
+                {t(`${prefix}.heading`)}
+              </h2>
+              <div className="mt-2.5 space-y-3.5">
+                {section.paragraphs.map((paragraph) => (
+                  <p key={paragraph.body} className="text-[15px] leading-relaxed text-ink-muted">
+                    {paragraph.lead && (
+                      <>
+                        <strong className="font-semibold text-ink">
+                          {t(`${prefix}.${paragraph.lead}`)}
+                        </strong>{' '}
+                      </>
+                    )}
+                    {renderInline(t(`${prefix}.${paragraph.body}`))}
+                  </p>
+                ))}
+              </div>
+            </section>
+          )
+        })}
       </div>
-
-      <h2 className="section-label mt-12">{t('privacyPage.summaryHeading')}</h2>
-
-      {/* A description list, not a stack of divs: these are literally
-          term-and-explanation pairs, and the semantics are what lets a screen
-          reader announce "What we store" as the label for the text under it. */}
-      <dl className="mt-5 space-y-8">
-        {sections.map((section) => (
-          <div key={section.key}>
-            <dt className="text-[17px] font-bold tracking-tight text-ink">{section.heading}</dt>
-            <dd className="mt-1.5 text-[15px] leading-relaxed text-ink-muted">{section.body}</dd>
-          </div>
-        ))}
-      </dl>
 
       {/* Most arrivals come mid-task — from sign-in, an invite form, or the
           account screen — so the way back matters more than it would on a page
