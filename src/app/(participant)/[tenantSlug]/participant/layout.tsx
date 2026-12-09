@@ -15,7 +15,7 @@ import {
 } from '@/components/navigation/surface-switch-bar'
 import { officialShiftsPath } from '@/lib/events/official-event'
 import { effectivePalette, TenantThemeStyle } from '@/lib/theme/tenant-theme-style'
-import { participantEventIds } from '@/lib/participants/participant-event-ids'
+import { getSelectedParticipantEventId } from '@/lib/participants/selected-event'
 import { ParticipantTabBar } from './_components/participant-tab-bar'
 
 interface Props {
@@ -66,10 +66,9 @@ export default async function ParticipantLayout({ children, params }: Props) {
 
   if (!tenant) notFound()
 
-  // Counted per event, not per entry (B29): two records in one event still
-  // have exactly one event's info to open.
-  const eventIds = participantEventIds(tenant.entries)
-  const soleEventId = eventIds.length === 1 ? eventIds[0] : null
+  // N85: the Event info tab opens the event the participant view shows — the
+  // only one, or the one chosen on Home — never the event list.
+  const selectedEventId = await getSelectedParticipantEventId(tenantSlug)
 
   return (
     <>
@@ -84,7 +83,7 @@ export default async function ParticipantLayout({ children, params }: Props) {
           <OfficialLinkChrome tenantSlug={tenantSlug} />
         </Suspense>
         <div className="flex-1 pb-16">{children}</div>
-        <ParticipantTabBar tenantSlug={tenantSlug} soleEventId={soleEventId} />
+        <ParticipantTabBar tenantSlug={tenantSlug} selectedEventId={selectedEventId} />
       </div>
     </>
   )

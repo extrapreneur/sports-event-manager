@@ -5,6 +5,7 @@ import { getCurrentUser, getParticipantTenant } from '@/lib/auth/tenant'
 import { getEventInfoCached } from '@/lib/events/event-info-cached'
 import { isParticipantSideOpen } from '@/lib/events/participant-side'
 import { participantEventIds } from '@/lib/participants/participant-event-ids'
+import { getSelectedParticipantEventId } from '@/lib/participants/selected-event'
 import { participantEventInfoPath } from '@/lib/events/paths'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
@@ -14,12 +15,12 @@ interface Props {
   params: Promise<{ tenantSlug: string }>
 }
 
-// B29: where the Event info tab leads a participant entered in several
-// events. The tab cannot know which event is meant, so the participant
-// chooses here (Frida 2026-11-26: always a choice, never a guess at the
-// "current" one). With one event there is nothing to choose and it goes
-// straight to that event's info, so a stale link or a back-navigation after
-// leaving an event still lands somewhere useful.
+// B29, then N85: the Event info tab no longer comes here. The participant
+// picks the event on Home, and the tab opens that event's info directly
+// (Eduardo 2026-12-08, replacing B29's "always a choice here"). The page is
+// kept for old links and back-navigation, and sends them to the info of the
+// selected event. The list below only renders when there is no event to
+// send them to, which the layout's gate should already rule out.
 //
 // The parent layout has already gated the tenant on the caller's own entries;
 // getEventInfoCached is only asked about those events (it authorises nothing
@@ -34,11 +35,12 @@ export default async function ParticipantEventPickerPage({ params }: Props) {
   const tenant = await getParticipantTenant(tenantSlug)
   if (!tenant) notFound()
 
-  const eventIds = participantEventIds(tenant.entries)
-
-  if (eventIds.length === 1) {
-    redirect(participantEventInfoPath(tenantSlug, eventIds[0]))
+  const selectedEventId = await getSelectedParticipantEventId(tenantSlug)
+  if (selectedEventId) {
+    redirect(participantEventInfoPath(tenantSlug, selectedEventId))
   }
+
+  const eventIds = participantEventIds(tenant.entries)
 
   const t = await getServerTranslation(await getUserLanguage(), 'official')
 
