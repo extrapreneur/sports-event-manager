@@ -9,6 +9,7 @@ import { AppCard } from '@/components/ui/app-card'
 import { TenantDetail } from './_components/tenant-detail'
 import { TenantAdminsSection } from './_components/tenant-admins-section'
 import { TenantSmsSection } from './_components/tenant-sms-section'
+import { TenantSmsPeriodForm } from './_components/tenant-sms-period-form'
 import { listTenantAdmins } from '@/lib/auth/tenant-admins'
 import { maxTenantAdmins } from '@/lib/tiers/features'
 import { dateLocaleFor, EVENT_TIME_ZONE, formatDay } from '@/lib/i18n/date-locale'
@@ -98,6 +99,14 @@ export default async function TenantDetailPage({ params }: Props) {
             })}
             unavailableHint={t('systemAdmin.smsUnavailable')}
             estimateHint={smsUsage?.usingFallbackRate ? t('systemAdmin.smsEstimated') : undefined}
+          />
+          {/* N88: what the period above is counted from. Re-keyed on the
+              saved value so a revalidation after saving resets the form to
+              what the database now holds. */}
+          <TenantSmsPeriodForm
+            key={tenant.sms_period_start}
+            tenantId={tenant.id}
+            smsPeriodStart={tenant.sms_period_start}
           />
         </div>
         <div className="border-t border-edge-soft">

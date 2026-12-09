@@ -150,6 +150,9 @@ export type AuditAction =
   // N74 (migration 20261126144947): a participant cleared their own record
   // from the Account page, as opposed to an admin unlinking it.
   | 'participant_left_event'
+  // N88 (migration 20261209145011): a system admin moved the start of a
+  // tenant's SMS subscription year (tenants.sms_period_start).
+  | 'tenant_sms_period_changed'
 export type AuditTargetType = 'user_role' | 'tenant' | 'official' | 'announcement' | 'participant'
 // Match migration 0038's CHECK constraint (SEC-07-rest). Separate from
 // AuditAction/audit_events — see docs/adr/0001 category 5.
