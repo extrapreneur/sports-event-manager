@@ -677,6 +677,7 @@
     "newAnnouncement": "New announcement",
     "announcementPlaceholder": "Write an announcement…",
     "smsNote": "Recipients get an SMS unless they've opted out.",
+    "noSmsNote": "Recipients read this in the app. Announcements by SMS are included from Premium.",
     "publish": "Publish",
     "publishing": "Publishing…",
     "published": "Announcement published to {{channel}}",

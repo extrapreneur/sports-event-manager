@@ -677,6 +677,7 @@
     "newAnnouncement": "Nytt meddelande",
     "announcementPlaceholder": "Skriv ett meddelande…",
     "smsNote": "Mottagarna får ett SMS om de inte har tackat nej.",
+    "noSmsNote": "Mottagarna läser meddelandet i appen. Meddelanden via SMS ingår från Premium.",
     "publish": "Publicera",
     "publishing": "Publicerar…",
     "published": "Meddelandet publicerat till {{channel}}",

@@ -30,6 +30,8 @@ interface Props {
   eventId: string
   page: number
   participantChannel: ParticipantChannelState
+  /** N88 (P6): false on Standard, where announcements are not sent as SMS. */
+  sendsSms: boolean
   announcements: ByChannel<Announcement[]>
   hasMore: ByChannel<boolean>
 }
@@ -127,6 +129,7 @@ export function CommunicationPanel({
   eventId,
   page,
   participantChannel,
+  sendsSms,
   announcements: initial,
   hasMore,
 }: Props) {
@@ -334,7 +337,9 @@ export function CommunicationPanel({
               crowding. The button goes full width when stacked rather than
               floating in the middle of the row. */}
           <div className="mt-3 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <span className="text-[13px] text-ink-muted">{t('communication.smsNote')}</span>
+            <span className="text-[13px] text-ink-muted">
+              {t(sendsSms ? 'communication.smsNote' : 'communication.noSmsNote')}
+            </span>
             <Button
               type="button"
               color="primary"
