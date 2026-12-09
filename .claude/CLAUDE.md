@@ -14,7 +14,7 @@ Multi-tenant sports event web platform. Each tenant is a sports organization or 
 
 - **Frida Bredberg** — IT consultant at Extrapreneur AB, developer on this project
 - **Peter Thorn** — project manager / customer
-- **Deadline:** Viadal 2026
+- **Deadline:** Viadal 2027 (August 2027). Viadal 2026 was the first deadline and is over; cards that say "not before Viadal" meant 2026.
 - As of 2026-10, Frida works on this codebase **solo** again. Treat every branch, PR and task as Frida's own unless proven otherwise.
 - **Eduardo Olguin** (GitHub `eduardoOlguin`) is taking over the repo (N75). He is a repo admin and a required reviewer on the `production` environment. Not a past colleague to clean up after.
 
