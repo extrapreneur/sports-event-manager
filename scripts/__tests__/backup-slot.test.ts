@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { runScript } from './run-script'
 import path from 'node:path'
 
 // B23: scripts/ops/backup-slot.sh picks the weekly backup's rotation slot.
@@ -10,7 +10,7 @@ const SCRIPT = path.resolve(import.meta.dirname, '../ops/backup-slot.sh')
 
 function run(iso: string) {
   const seconds = String(Math.floor(new Date(iso).getTime() / 1000))
-  const result = spawnSync('bash', [SCRIPT, seconds], { encoding: 'utf8' })
+  const result = runScript(SCRIPT, [seconds], { encoding: 'utf8' })
   expect(result.status, result.stderr).toBe(0)
   const out = Object.fromEntries(
     result.stdout
@@ -62,7 +62,7 @@ describe('backup-slot.sh', () => {
   })
 
   it('rejects an argument that is not a number of seconds', () => {
-    const result = spawnSync('bash', [SCRIPT, '2026-11-24'], { encoding: 'utf8' })
+    const result = runScript(SCRIPT, ['2026-11-24'], { encoding: 'utf8' })
     expect(result.status).toBe(2)
   })
 })

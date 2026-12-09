@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { runScript } from './run-script'
 
 // Regression tests for scripts/check-snapshot-claim.sh (REL-04, the
 // requirement older comments cite as F-REL-20).
@@ -19,10 +22,17 @@ const SCRIPT = path.resolve(import.meta.dirname, '../check-snapshot-claim.sh')
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 
 function run(fixture: string) {
-  const result = spawnSync('bash', [SCRIPT, path.join(FIXTURES, fixture)], {
+  const result = runScript(SCRIPT, [path.join(FIXTURES, fixture)], {
     encoding: 'utf8',
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
+}
+
+// Absolute path of a tool as the current shell resolves it, or null.
+function which(tool: string): string | null {
+  const result = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' })
+  const found = result.stdout.trim()
+  return result.status === 0 && found.startsWith('/') ? found : null
 }
 
 describe('check-snapshot-claim.sh', () => {
@@ -97,9 +107,45 @@ describe('check-snapshot-claim.sh', () => {
     })
   })
 
+  describe('interpreter fallback (B45)', () => {
+    // On Linux CI python3 always exists, so the `python` branch only runs if a
+    // test removes python3 from PATH. Not runnable on Windows (no symlinks/sh).
+    it.skipIf(process.platform === 'win32')('falls back to `python` when python3 is absent', () => {
+      const python3 = which('python3')
+      expect(python3, 'python3 needed to build the shim').not.toBeNull()
+
+      const bin = mkdtempSync(path.join(os.tmpdir(), 'snapshot-claim-path-'))
+      try {
+        // Only what the script uses, and no python3.
+        for (const tool of ['bash', 'grep', 'sed']) {
+          const target = which(tool)
+          expect(target, `${tool} not found`).not.toBeNull()
+          symlinkSync(target as string, path.join(bin, tool))
+        }
+        const shim = path.join(bin, 'python')
+        writeFileSync(
+          shim,
+          `#!/bin/sh
+exec "${python3}" "$@"
+`
+        )
+        chmodSync(shim, 0o755)
+
+        const result = spawnSync(SCRIPT, [path.join(FIXTURES, '0100_constraint_only.sql')], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: bin },
+        })
+        expect(result.status, result.stderr).toBe(0)
+        expect(result.stdout).toContain('verified: no row-writing SQL')
+      } finally {
+        rmSync(bin, { recursive: true, force: true })
+      }
+    })
+  })
+
   describe('usage', () => {
     it('exits 2 when the file does not exist', () => {
-      const result = spawnSync('bash', [SCRIPT, path.join(FIXTURES, 'does-not-exist.sql')], {
+      const result = runScript(SCRIPT, [path.join(FIXTURES, 'does-not-exist.sql')], {
         encoding: 'utf8',
       })
       expect(result.status).toBe(2)
@@ -107,7 +153,7 @@ describe('check-snapshot-claim.sh', () => {
     })
 
     it('exits 2 when no argument is given', () => {
-      const result = spawnSync('bash', [SCRIPT], { encoding: 'utf8' })
+      const result = runScript(SCRIPT, [], { encoding: 'utf8' })
       expect(result.status).toBe(2)
       expect(result.stderr).toContain('Usage:')
     })

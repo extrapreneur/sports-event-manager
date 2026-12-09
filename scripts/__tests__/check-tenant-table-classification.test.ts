@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { runScript } from './run-script'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -21,7 +21,7 @@ const listed = readFileSync(LIST, 'utf8')
 const scopeOutput = (tables: string[]) => tables.map((t) => `${t}|tenant_id = 'x'`).join('\n')
 
 function run(tables: string[]) {
-  const result = spawnSync('bash', [SCRIPT, '-'], { input: scopeOutput(tables), encoding: 'utf8' })
+  const result = runScript(SCRIPT, ['-'], { input: scopeOutput(tables), encoding: 'utf8' })
   return { status: result.status, out: result.stdout + result.stderr }
 }
 
