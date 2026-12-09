@@ -87,15 +87,55 @@
   },
   "privacyPage": {
     "title": "Integritetspolicy",
-    "draftBadge": "Utkast — slutgiltigt innehåll saknas",
-    "draftBody": "Det här är en preliminär integritetspolicy. Den slutgiltiga versionen, som anger exakt vilka personuppgifter vi samlar in, varför och hur länge, har ännu inte levererats av arrangören.",
-    "summaryHeading": "Kort sammanfattning",
-    "dataHeading": "Vad vi sparar",
-    "dataBody": "Ditt namn och ditt mobilnummer. Numret används för att logga in dig och för att skicka SMS om dina pass.",
-    "purposeHeading": "Varför",
-    "purposeBody": "För att kunna schemalägga funktionärer och nå dig med ändringar som rör dina pass.",
-    "retentionHeading": "Hur länge",
-    "retentionBody": "Om du slutar logga in anonymiseras ditt konto automatiskt efter 24 månader. Du får ett SMS en månad innan det sker.",
+    "sections": {
+      "controller": {
+        "heading": "Vem som ansvarar för dina uppgifter",
+        "p1": "Viadal Event Planner är en tjänst som arrangörer använder för att planera och genomföra sina evenemang. <strong>Arrangören av ditt evenemang</strong> är ansvarig för dina personuppgifter (personuppgiftsansvarig). <strong>Viadal Gård AB</strong> (org.nr 556863-6806, Ljungbyholmsvägen 198, 269 71 Förslöv; privacy@viadalevent.se) tillhandahåller tjänsten och behandlar dina uppgifter för arrangörens räkning och enligt arrangörens instruktioner (personuppgiftsbiträde).",
+        "p2": "Deltar du i flera arrangörers evenemang ansvarar varje arrangör för de uppgifter som hör till deras evenemang.",
+        "p3": "Vill du använda dina rättigheter (få ut, rätta, radera eller invända) kontaktar du arrangören av ditt evenemang. Kontaktar du Viadal Gård AB skickar vi vidare din begäran till arrangören och hjälper dem att svara."
+      },
+      "storage": {
+        "heading": "Vad vi sparar och varför",
+        "p1": "Vi sparar ditt namn och ditt mobilnummer. Numret är hur du loggar in, och det används för sms om ditt evenemang (inloggningskoder, inbjudningar, meddelanden och ändringar i dina pass). Du kan stänga av sms om meddelanden under Mitt konto; inloggningskoder skickas alltid.",
+        "p2": "Slutar du logga in anonymiseras ditt konto automatiskt efter 24 månader, och din profilbild raderas. Du får ett sms en månad innan."
+      },
+      "visibility": {
+        "heading": "Vem som ser vad",
+        "photoLead": "Profilbild.",
+        "photoBody": "Det är frivilligt att lägga till en bild. Alla i samma organisation som du kan se den. Du kan ta bort den under Mitt konto när du vill, och den raderas när ditt konto raderas eller anonymiseras.",
+        "shiftsLead": "Funktionärer: pass och avbockningspunkter.",
+        "shiftsBody": "När du bockar av en punkt på ett arbetsområde ser alla med tillgång till eventet ditt namn och när du bockade av. På ett pass ser du namnen på de andra funktionärerna på samma pass, och de ser ditt.",
+        "iceLead": "ICE-kontakt (vid nödsituation).",
+        "iceBody": "Du kan lägga till en kontaktperson: telefonnummer, namn och relation. Alla fält är frivilliga. Bara arrangörerna av eventet kan se den. Eftersom det är uppgifter om en annan person, se till att hen går med på att uppgifterna läggs in."
+      },
+      "participants": {
+        "heading": "Deltagare",
+        "startListLead": "Uppgifter från startlistan.",
+        "startListBody": "Arrangören importerar eventets startlista från Race Results. Vi sparar startnummer, namn, klass, klubb, nation och kön, samt eventuella andra fält i startlistan, som visas utan möjlighet att ändra.",
+        "claimListLead": "Den öppna listan för att ta sin plats.",
+        "claimListBody": "Så länge eventet är publicerat kan alla med länken till listan se startnummer och namn. Inget annat om eventet eller deltagarna visas där.",
+        "claimingLead": "När du tar din plats.",
+        "claimingBody": "Vi sparar ditt mobilnummer och ditt samtycke. Om någon annan redan har tagit samma plats sparar vi också ditt nummer, så att arrangören kan reda ut det.",
+        "leavingLead": "Lämna ett event.",
+        "leavingBody": "Du kan lämna ett event under Mitt konto. Då tas ditt mobilnummer, ditt samtycke och din bild bort från den platsen, och platsen kan tas igen. Ditt konto finns kvar, och likaså deltagarposten från startlistan. Vi loggar att du lämnade eventet, så att arrangören ser att det var ditt eget val. Att lämna ett event i appen avregistrerar dig inte från loppet. Kontakta arrangören för det."
+      },
+      "tournaments": {
+        "heading": "Turneringar (funktionärer)",
+        "p1": "Om arrangören använder turneringar delas ditt användar-id, ditt visningsnamn och din profilbild med turneringstjänsten, som är en del av plattformen. En turnering raderas ett år efter att den avslutats."
+      },
+      "feedback": {
+        "heading": "Feedback och support",
+        "p1": "Om din arrangör har Premium eller Professional kan du skicka frågor, felrapporter och önskemål om funktioner från appen, med en bild om du vill. Har arrangören Standard kontaktar du i stället supporten på e-post: support@viadalevent.se. Viadal Gård AB hanterar dem som support åt arrangören av ditt evenemang. Vi sparar ditt meddelande, typen, bilden om du lagt till en, ditt namn och din roll, organisationen och eventet, sidan du skickade från och datum. Du kan se status på din egen feedback. Andra användare i din organisation, även arrangörerna, ser den inte. Vi sparar vilken organisation du tillhörde när du skickade den. Din feedback och eventuell bild raderas senast två år efter din senaste inloggning. Du kan inte radera feedback själv i appen; kontakta oss på privacy@viadalevent.se om du vill att den tas bort tidigare."
+      },
+      "tasks": {
+        "heading": "Uppgifter",
+        "p1": "Arrangörer kan tilldela uppgifter (till exempel \"beställa nummerlappar\") till funktionärer i eventet. Är du tilldelad ser du uppgiften i Mitt schema tillsammans med de andra funktionärerna på den, du kan bocka av den, och alla på uppgiften ser vem som bockade av och när."
+      },
+      "subprocessors": {
+        "heading": "Tjänster vi använder",
+        "p1": "För att driva tjänsten använder Viadal Gård AB dessa underbiträden: Supabase (databas, inloggning och fillagring), Twilio (sms), Microsoft Azure (drift och säkerhetskopior), Sentry (felrapporter)."
+      }
+    },
     "contactHeading": "Vem du frågar",
     "contactBody": "Mejla {{email}} om dina uppgifter eller något annat. Beroende på din organisation kan du också skicka feedback i appen.",
     "back": "Tillbaka till appen",

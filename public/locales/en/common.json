@@ -87,15 +87,55 @@
   },
   "privacyPage": {
     "title": "Privacy policy",
-    "draftBadge": "Draft — awaiting final content",
-    "draftBody": "This is a placeholder privacy policy. The final version, setting out exactly what personal data we collect, why, and for how long, has not yet been provided by the event organizer.",
-    "summaryHeading": "In short",
-    "dataHeading": "What we store",
-    "dataBody": "Your name and your mobile number. The number is what signs you in, and what we send shift notifications to.",
-    "purposeHeading": "Why",
-    "purposeBody": "To schedule officials for an event, and to reach you about changes to your own shifts.",
-    "retentionHeading": "How long",
-    "retentionBody": "If you stop signing in, your account is anonymized automatically after 24 months. You get an SMS a month before that happens.",
+    "sections": {
+      "controller": {
+        "heading": "Who is responsible for your data",
+        "p1": "Viadal Event Planner is a service that event organisers use to plan and run their events. <strong>The organiser of your event</strong> is responsible for your personal data (the controller). <strong>Viadal Gård AB</strong> (org. no. 556863-6806, Ljungbyholmsvägen 198, 269 71 Förslöv, Sweden; privacy@viadalevent.se) provides the service and processes your data on the organiser's behalf and according to their instructions (the processor).",
+        "p2": "If you take part in more than one organiser's events, each organiser is responsible for the data that belongs to their events.",
+        "p3": "To use your rights (access, correction, deletion, objection), contact the organiser of your event. If you contact Viadal Gård AB, we pass your request on to the organiser and help them answer it."
+      },
+      "storage": {
+        "heading": "What we store and why",
+        "p1": "We store your name and mobile number. Your number is how you sign in, and it is used for text messages about your event (sign-in codes, invitations, announcements and changes to your shifts). You can turn off announcement messages on My account; sign-in codes are always sent.",
+        "p2": "If you stop signing in, your account is anonymised automatically after 24 months, and your profile photo is deleted. You get a text message one month before."
+      },
+      "visibility": {
+        "heading": "Who can see what",
+        "photoLead": "Profile photo.",
+        "photoBody": "Adding a photo is optional. Everyone in the same organisation as you can see it. You can remove it on My account at any time, and it is deleted when your account is deleted or anonymised.",
+        "shiftsLead": "Officials: shifts and check-off items.",
+        "shiftsBody": "When you tick a check-off item on a work area, everyone with access to the event sees your name and the time you ticked it. On a shift, you see the names of the other officials on the same shift, and they see yours.",
+        "iceLead": "ICE contact (in case of emergency).",
+        "iceBody": "You can add a contact person: phone number, name and relation. All fields are optional. Only the organisers of the event can see it. Since this is information about another person, please make sure they agree to it being added."
+      },
+      "participants": {
+        "heading": "Participants",
+        "startListLead": "Data from the start list.",
+        "startListBody": "The organiser imports the event's start list from Race Results. We store bib number, name, class, club, nation and gender, plus any other fields in the start list, which are shown read-only.",
+        "claimListLead": "The open claim list.",
+        "claimListBody": "While the event is published, anyone with the link to the claim list can see bib numbers and names. Nothing else about the event or the participants is shown there.",
+        "claimingLead": "When you claim your entry.",
+        "claimingBody": "We store your mobile number and your consent. If someone else has already claimed the same entry, we also store your number so the organiser can sort it out.",
+        "leavingLead": "Leaving an event.",
+        "leavingBody": "You can leave an event on My account. Your mobile number, your consent and your photo are then removed from that entry, and the entry can be claimed again. Your account is kept, and so is the participant record from the start list. We log that you left the event, so the organiser can see it was your own choice. Leaving an event in the app does not withdraw your race entry. To do that, contact the organiser."
+      },
+      "tournaments": {
+        "heading": "Tournaments (officials)",
+        "p1": "If the organiser uses tournaments, your user id, display name and profile photo are shared with the tournament service, which is part of the platform. A tournament is deleted one year after it ends."
+      },
+      "feedback": {
+        "heading": "Feedback and support",
+        "p1": "If your organiser uses the Premium or Professional plan, you can send questions, bug reports and feature requests from the app, with an optional image. On the Standard plan, contact support by e-mail at support@viadalevent.se instead. Viadal Gård AB handles them as support to the organiser of your event. We store your message, its type, the image if you add one, your name and role, the organisation and event, the page you sent it from, and the date. You can see the status of your own feedback. Other users of your organisation, including its organisers, do not see it. We record which organisation you belonged to when you sent it. Your feedback and any image are deleted at the latest two years after your last sign-in. You cannot delete feedback yourself in the app; contact us at privacy@viadalevent.se to have it removed earlier."
+      },
+      "tasks": {
+        "heading": "Tasks",
+        "p1": "Organisers can assign tasks (for example \"order bibs\") to officials of the event. If you are assigned, you see the task in My schedule together with the other officials on it, you can tick it as done, and everyone on the task can see who ticked it and when."
+      },
+      "subprocessors": {
+        "heading": "Services we use",
+        "p1": "To run the service, Viadal Gård AB uses these subprocessors: Supabase (database, sign-in and file storage), Twilio (text messages), Microsoft Azure (hosting and backups), Sentry (error reports)."
+      }
+    },
     "contactHeading": "Who to ask",
     "contactBody": "Email {{email}} about your data or anything else. Depending on your organization, you can also send feedback in the app.",
     "back": "Back to the app",
