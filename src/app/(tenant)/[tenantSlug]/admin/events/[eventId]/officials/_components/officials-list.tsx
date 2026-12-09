@@ -23,6 +23,7 @@ import {
   DropdownItem,
 } from '@heroui/react'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { Input, Select } from '@/components/ui/form-fields'
 import { EmptyStateCard } from '@/components/ui/empty-state'
 import { CARD_SURFACE } from '@/components/ui/card-styles'
@@ -578,67 +579,68 @@ export default function OfficialsList({
         classNames={{ base: 'bg-gray-50' }}
       >
         <ModalContent>
-          <ModalHeader>{t('officials.addTitle')}</ModalHeader>
-          <ModalBody>
-            <Input
-              label={t('officials.name')}
-              value={name}
-              onValueChange={setName}
-              placeholder={t('officials.namePlaceholder')}
-              autoFocus
-            />
-            <div className="flex gap-2">
-              <Select
-                label={t('officials.phoneCountry')}
-                className="w-56"
-                selectedKeys={[phoneCountry]}
-                onSelectionChange={(keys) => {
-                  const next = Array.from(keys)[0] as string
-                  setPhoneCountry(next as typeof phoneCountry)
-                  setAddError(null)
-                }}
-              >
-                {PHONE_COUNTRIES.map((c) => (
-                  <SelectItem key={c.code} textValue={c.label}>
-                    {c.label}
-                  </SelectItem>
-                ))}
-              </Select>
+          <ModalForm onSubmit={handleAdd} isDisabled={!name.trim() || !phoneIsValid || pending}>
+            <ModalHeader>{t('officials.addTitle')}</ModalHeader>
+            <ModalBody>
               <Input
-                label={t('officials.phone')}
-                type="tel"
-                value={phone}
-                onValueChange={(value) => {
-                  setPhone(value)
-                  setAddError(null)
-                }}
-                placeholder={t('officials.phonePlaceholder')}
-                description={t('officials.phoneHint')}
-                onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-                onBlur={() => setPhoneTouched(true)}
-                // addError is not gated on touch: it comes back from the server
-                // after a submit, so the field has necessarily been used by then,
-                // and hiding it would leave a rejected submit unexplained.
-                isInvalid={!!addError || showPhoneError}
-                errorMessage={
-                  addError ?? (showPhoneError ? t('officials.invalidPhone') : undefined)
-                }
+                label={t('officials.name')}
+                value={name}
+                onValueChange={setName}
+                placeholder={t('officials.namePlaceholder')}
+                autoFocus
               />
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={closeAddModal}>
-              {t('officials.cancel')}
-            </Button>
-            <Button
-              color="primary"
-              isDisabled={!name.trim() || !phoneIsValid}
-              isLoading={pending}
-              onPress={handleAdd}
-            >
-              {t('officials.sendInvite')}
-            </Button>
-          </ModalFooter>
+              <div className="flex gap-2">
+                <Select
+                  label={t('officials.phoneCountry')}
+                  className="w-56"
+                  selectedKeys={[phoneCountry]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as string
+                    setPhoneCountry(next as typeof phoneCountry)
+                    setAddError(null)
+                  }}
+                >
+                  {PHONE_COUNTRIES.map((c) => (
+                    <SelectItem key={c.code} textValue={c.label}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </Select>
+                <Input
+                  label={t('officials.phone')}
+                  type="tel"
+                  value={phone}
+                  onValueChange={(value) => {
+                    setPhone(value)
+                    setAddError(null)
+                  }}
+                  placeholder={t('officials.phonePlaceholder')}
+                  description={t('officials.phoneHint')}
+                  onBlur={() => setPhoneTouched(true)}
+                  // addError is not gated on touch: it comes back from the server
+                  // after a submit, so the field has necessarily been used by then,
+                  // and hiding it would leave a rejected submit unexplained.
+                  isInvalid={!!addError || showPhoneError}
+                  errorMessage={
+                    addError ?? (showPhoneError ? t('officials.invalidPhone') : undefined)
+                  }
+                />
+              </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="light" onPress={closeAddModal}>
+                {t('officials.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                color="primary"
+                isDisabled={!name.trim() || !phoneIsValid}
+                isLoading={pending}
+              >
+                {t('officials.sendInvite')}
+              </Button>
+            </ModalFooter>
+          </ModalForm>
         </ModalContent>
       </Modal>
 

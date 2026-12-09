@@ -15,6 +15,7 @@ import {
   SelectItem,
 } from '@heroui/react'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { SystemButton } from '../../_components/system-button'
 import { Input, Select, LISTBOX_ITEM } from '@/components/ui/form-fields'
 import ConfirmDialog from '@/components/confirm-dialog'
@@ -241,89 +242,96 @@ export function SystemAdminsSection({ admins, currentUserId, formattedDates }: P
 
       <Modal isOpen={addOpen} onOpenChange={closeAdd} size="lg">
         <ModalContent>
-          <ModalHeader>{t('systemAdmin.addSystemAdmin')}</ModalHeader>
-          <ModalBody>
-            <Input
-              label={t('systemAdmin.addAdminName')}
-              value={name}
-              onValueChange={(value) => {
-                setName(value)
-                setAddError(null)
-              }}
-              placeholder={t('systemAdmin.addAdminNamePlaceholder')}
-              autoFocus
-            />
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Select
-                label={t('systemAdmin.addAdminCountry')}
-                className="w-full sm:w-52 sm:shrink-0"
-                selectedKeys={[phoneCountry]}
-                onSelectionChange={(keys) => {
-                  const next = Array.from(keys)[0] as string
-                  setPhoneCountry(next as typeof phoneCountry)
-                  setAddError(null)
-                }}
-              >
-                {PHONE_COUNTRIES.map((c) => (
-                  <SelectItem key={c.code} textValue={c.label}>
-                    {c.label}
-                  </SelectItem>
-                ))}
-              </Select>
+          <ModalForm onSubmit={handleAdd} isDisabled={!canSubmit || pending}>
+            <ModalHeader>{t('systemAdmin.addSystemAdmin')}</ModalHeader>
+            <ModalBody>
               <Input
-                label={t('systemAdmin.addAdminPhone')}
-                className="flex-1"
-                type="tel"
-                value={phone}
+                label={t('systemAdmin.addAdminName')}
+                value={name}
                 onValueChange={(value) => {
-                  setPhone(value)
+                  setName(value)
                   setAddError(null)
                 }}
+                placeholder={t('systemAdmin.addAdminNamePlaceholder')}
+                autoFocus
               />
-            </div>
-            <p className="text-sm text-ink-label">{t('systemAdmin.addSystemAdminHint')}</p>
-            {addError && <p className="text-sm text-destructive">{addError}</p>}
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={closeAdd} isDisabled={pending}>
-              {t('systemAdmin.cancel')}
-            </Button>
-            <SystemButton onPress={handleAdd} isDisabled={!canSubmit} isLoading={pending}>
-              {t('systemAdmin.addSystemAdmin')}
-            </SystemButton>
-          </ModalFooter>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Select
+                  label={t('systemAdmin.addAdminCountry')}
+                  className="w-full sm:w-52 sm:shrink-0"
+                  selectedKeys={[phoneCountry]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as string
+                    setPhoneCountry(next as typeof phoneCountry)
+                    setAddError(null)
+                  }}
+                >
+                  {PHONE_COUNTRIES.map((c) => (
+                    <SelectItem key={c.code} textValue={c.label}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </Select>
+                <Input
+                  label={t('systemAdmin.addAdminPhone')}
+                  className="flex-1"
+                  type="tel"
+                  value={phone}
+                  onValueChange={(value) => {
+                    setPhone(value)
+                    setAddError(null)
+                  }}
+                />
+              </div>
+              <p className="text-sm text-ink-label">{t('systemAdmin.addSystemAdminHint')}</p>
+              {addError && <p className="text-sm text-destructive">{addError}</p>}
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="light" onPress={closeAdd} isDisabled={pending}>
+                {t('systemAdmin.cancel')}
+              </Button>
+              <SystemButton type="submit" isDisabled={!canSubmit} isLoading={pending}>
+                {t('systemAdmin.addSystemAdmin')}
+              </SystemButton>
+            </ModalFooter>
+          </ModalForm>
         </ModalContent>
       </Modal>
 
       <Modal isOpen={editingName !== null} onOpenChange={closeRename} size="lg">
         <ModalContent>
-          <ModalHeader>{t('systemAdmin.editOwnNameTitle')}</ModalHeader>
-          <ModalBody>
-            <Input
-              label={t('systemAdmin.addAdminName')}
-              value={editingName ?? ''}
-              onValueChange={(value) => {
-                setEditingName(value)
-                setRenameError(null)
-              }}
-              placeholder={t('systemAdmin.addAdminNamePlaceholder')}
-              autoFocus
-            />
-            <p className="text-sm text-ink-label">{t('systemAdmin.editOwnNameHint')}</p>
-            {renameError && <p className="text-sm text-destructive">{renameError}</p>}
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={closeRename} isDisabled={renamePending}>
-              {t('systemAdmin.cancel')}
-            </Button>
-            <SystemButton
-              onPress={handleRename}
-              isDisabled={(editingName ?? '').trim() === ''}
-              isLoading={renamePending}
-            >
-              {t('systemAdmin.save')}
-            </SystemButton>
-          </ModalFooter>
+          <ModalForm
+            onSubmit={handleRename}
+            isDisabled={(editingName ?? '').trim() === '' || renamePending}
+          >
+            <ModalHeader>{t('systemAdmin.editOwnNameTitle')}</ModalHeader>
+            <ModalBody>
+              <Input
+                label={t('systemAdmin.addAdminName')}
+                value={editingName ?? ''}
+                onValueChange={(value) => {
+                  setEditingName(value)
+                  setRenameError(null)
+                }}
+                placeholder={t('systemAdmin.addAdminNamePlaceholder')}
+                autoFocus
+              />
+              <p className="text-sm text-ink-label">{t('systemAdmin.editOwnNameHint')}</p>
+              {renameError && <p className="text-sm text-destructive">{renameError}</p>}
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="light" onPress={closeRename} isDisabled={renamePending}>
+                {t('systemAdmin.cancel')}
+              </Button>
+              <SystemButton
+                type="submit"
+                isDisabled={(editingName ?? '').trim() === ''}
+                isLoading={renamePending}
+              >
+                {t('systemAdmin.save')}
+              </SystemButton>
+            </ModalFooter>
+          </ModalForm>
         </ModalContent>
       </Modal>
 

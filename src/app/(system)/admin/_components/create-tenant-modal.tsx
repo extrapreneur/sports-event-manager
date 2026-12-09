@@ -5,6 +5,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, SelectItem } 
 import { Button } from '@/components/ui/button'
 import { SystemButton } from './system-button'
 import { Input, Select } from '@/components/ui/form-fields'
+import { ModalForm } from '@/components/ui/modal-form'
 import { isValidPhoneForCountry, DEFAULT_PHONE_COUNTRY, PHONE_COUNTRIES } from '@/lib/phone'
 import { createTenant } from '../actions'
 import { toSlug } from '../_utils'
@@ -77,88 +78,88 @@ export function CreateTenantModal({ open, onClose }: Props) {
       }}
     >
       <ModalContent>
-        <ModalHeader>{t('systemAdmin.createTenant')}</ModalHeader>
-        <ModalBody>
-          <Input
-            label={t('systemAdmin.raceName')}
-            placeholder={t('systemAdmin.raceName')}
-            value={name}
-            onValueChange={setName}
-            onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-            autoFocus
-            isInvalid={!!error}
-            description={
-              slug ? (
-                <>
-                  URL slug: <span className="font-mono">{slug}</span>
-                </>
-              ) : (
-                t('systemAdmin.createTenantHint')
-              )
-            }
-          />
+        <ModalForm onSubmit={handleSubmit} isDisabled={!canSubmit || pending}>
+          <ModalHeader>{t('systemAdmin.createTenant')}</ModalHeader>
+          <ModalBody>
+            <Input
+              label={t('systemAdmin.raceName')}
+              placeholder={t('systemAdmin.raceName')}
+              value={name}
+              onValueChange={setName}
+              autoFocus
+              isInvalid={!!error}
+              description={
+                slug ? (
+                  <>
+                    URL slug: <span className="font-mono">{slug}</span>
+                  </>
+                ) : (
+                  t('systemAdmin.createTenantHint')
+                )
+              }
+            />
 
-          {/* The first admin. Required: a tenant created without one cannot be
+            {/* The first admin. Required: a tenant created without one cannot be
               signed in to at all, which is how two of the three tenants in
               prod ended up unreachable. */}
-          <div className="mt-2 border-t border-edge-soft pt-4">
-            <h3 className="section-label mb-1">{t('systemAdmin.firstAdminSection')}</h3>
-            <p className="mb-3 text-sm text-ink-label">{t('systemAdmin.firstAdminHint')}</p>
-            <div className="flex flex-col gap-3">
-              <Input
-                label={t('systemAdmin.addAdminName')}
-                placeholder={t('systemAdmin.addAdminNamePlaceholder')}
-                value={adminName}
-                onValueChange={(value) => {
-                  setAdminName(value)
-                  setError(null)
-                }}
-              />
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Select
-                  label={t('systemAdmin.addAdminCountry')}
-                  className="w-full sm:w-52 sm:shrink-0"
-                  selectedKeys={[adminPhoneCountry]}
-                  onSelectionChange={(keys) => {
-                    const next = Array.from(keys)[0] as string
-                    setAdminPhoneCountry(next as typeof adminPhoneCountry)
-                    setError(null)
-                  }}
-                >
-                  {PHONE_COUNTRIES.map((c) => (
-                    <SelectItem key={c.code} textValue={c.label}>
-                      {c.label}
-                    </SelectItem>
-                  ))}
-                </Select>
+            <div className="mt-2 border-t border-edge-soft pt-4">
+              <h3 className="section-label mb-1">{t('systemAdmin.firstAdminSection')}</h3>
+              <p className="mb-3 text-sm text-ink-label">{t('systemAdmin.firstAdminHint')}</p>
+              <div className="flex flex-col gap-3">
                 <Input
-                  label={t('systemAdmin.addAdminPhone')}
-                  className="flex-1"
-                  type="tel"
-                  value={adminPhone}
+                  label={t('systemAdmin.addAdminName')}
+                  placeholder={t('systemAdmin.addAdminNamePlaceholder')}
+                  value={adminName}
                   onValueChange={(value) => {
-                    setAdminPhone(value)
+                    setAdminName(value)
                     setError(null)
                   }}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                 />
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Select
+                    label={t('systemAdmin.addAdminCountry')}
+                    className="w-full sm:w-52 sm:shrink-0"
+                    selectedKeys={[adminPhoneCountry]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0] as string
+                      setAdminPhoneCountry(next as typeof adminPhoneCountry)
+                      setError(null)
+                    }}
+                  >
+                    {PHONE_COUNTRIES.map((c) => (
+                      <SelectItem key={c.code} textValue={c.label}>
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <Input
+                    label={t('systemAdmin.addAdminPhone')}
+                    className="flex-1"
+                    type="tel"
+                    value={adminPhone}
+                    onValueChange={(value) => {
+                      setAdminPhone(value)
+                      setError(null)
+                    }}
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <Button
-            variant="bordered"
-            className="rounded-control border-edge"
-            onPress={handleClose}
-            isDisabled={pending}
-          >
-            {t('systemAdmin.cancel')}
-          </Button>
-          <SystemButton isDisabled={!canSubmit} isLoading={pending} onPress={handleSubmit}>
-            {t('systemAdmin.create')}
-          </SystemButton>
-        </ModalFooter>
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              variant="bordered"
+              className="rounded-control border-edge"
+              onPress={handleClose}
+              isDisabled={pending}
+            >
+              {t('systemAdmin.cancel')}
+            </Button>
+            <SystemButton type="submit" isDisabled={!canSubmit} isLoading={pending}>
+              {t('systemAdmin.create')}
+            </SystemButton>
+          </ModalFooter>
+        </ModalForm>
       </ModalContent>
     </Modal>
   )

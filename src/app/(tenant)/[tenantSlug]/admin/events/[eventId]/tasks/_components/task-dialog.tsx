@@ -13,6 +13,7 @@ import {
 } from '@heroui/react'
 import { CalendarDateTime, type DateValue } from '@internationalized/date'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { LinkButton } from '@/components/ui/link-button'
 import { DatePicker, Input, Select, Textarea } from '@/components/ui/form-fields'
 import ConfirmDialog from '@/components/confirm-dialog'
@@ -180,135 +181,139 @@ export function TaskDialog({
         classNames={{ base: 'bg-gray-50' }}
       >
         <ModalContent>
-          <ModalHeader className="flex flex-col gap-0.5">
-            <span className="text-[17px] font-semibold text-ink">
-              {isEdit ? t('tasks.editTitle') : t('tasks.addTitle')}
-            </span>
-            <span className="text-[13px] font-normal text-ink-muted">{stageName}</span>
-          </ModalHeader>
+          <ModalForm onSubmit={handleSave} isDisabled={isBusy}>
+            <ModalHeader className="flex flex-col gap-0.5">
+              <span className="text-[17px] font-semibold text-ink">
+                {isEdit ? t('tasks.editTitle') : t('tasks.addTitle')}
+              </span>
+              <span className="text-[13px] font-normal text-ink-muted">{stageName}</span>
+            </ModalHeader>
 
-          <ModalBody className="gap-5">
-            <ColorPicker
-              value={color}
-              takenBy={takenBy}
-              onChange={setColor}
-              hint={t('tasks.colorHint')}
-            />
+            <ModalBody className="gap-5">
+              <ColorPicker
+                value={color}
+                takenBy={takenBy}
+                onChange={setColor}
+                hint={t('tasks.colorHint')}
+              />
 
-            <Input
-              label={t('tasks.titleLabel')}
-              isRequired
-              value={name}
-              onValueChange={(value) => {
-                setName(value)
-                if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }))
-              }}
-              placeholder={t('tasks.namePlaceholder')}
-              isInvalid={!!errors.name}
-              errorMessage={errors.name}
-            />
+              <Input
+                label={t('tasks.titleLabel')}
+                isRequired
+                value={name}
+                onValueChange={(value) => {
+                  setName(value)
+                  if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }))
+                }}
+                placeholder={t('tasks.namePlaceholder')}
+                isInvalid={!!errors.name}
+                errorMessage={errors.name}
+              />
 
-            <Textarea
-              label={t('tasks.notesLabel')}
-              value={description}
-              onValueChange={setDescription}
-              minRows={2}
-            />
+              <Textarea
+                label={t('tasks.notesLabel')}
+                value={description}
+                onValueChange={setDescription}
+                minRows={2}
+              />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <DatePicker
-                  label={t('tasks.startLabel')}
-                  granularity="minute"
-                  hourCycle={24}
-                  value={parseWallClock(startsAt)}
-                  placeholderValue={stagePlaceholder}
-                  onChange={(value) => {
-                    setStartsAt(toWallClock(value))
-                    setErrors((prev) => ({ ...prev, startsAt: undefined }))
-                  }}
-                  onBlur={checkOrder}
-                  isInvalid={!!errors.startsAt}
-                  errorMessage={errors.startsAt}
-                />
-                {startsAt && (
-                  <LinkButton
-                    size="sm"
-                    className="mt-1"
-                    onPress={() => {
-                      // No start, nothing to be out of order: drop its error too.
-                      setStartsAt(null)
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <DatePicker
+                    label={t('tasks.startLabel')}
+                    granularity="minute"
+                    hourCycle={24}
+                    value={parseWallClock(startsAt)}
+                    placeholderValue={stagePlaceholder}
+                    onChange={(value) => {
+                      setStartsAt(toWallClock(value))
                       setErrors((prev) => ({ ...prev, startsAt: undefined }))
                     }}
-                  >
-                    {t('tasks.clearStart')}
-                  </LinkButton>
-                )}
+                    onBlur={checkOrder}
+                    isInvalid={!!errors.startsAt}
+                    errorMessage={errors.startsAt}
+                  />
+                  {startsAt && (
+                    <LinkButton
+                      size="sm"
+                      className="mt-1"
+                      onPress={() => {
+                        // No start, nothing to be out of order: drop its error too.
+                        setStartsAt(null)
+                        setErrors((prev) => ({ ...prev, startsAt: undefined }))
+                      }}
+                    >
+                      {t('tasks.clearStart')}
+                    </LinkButton>
+                  )}
+                </div>
+                <DatePicker
+                  label={t('tasks.deadlineLabel')}
+                  granularity="minute"
+                  hourCycle={24}
+                  isRequired
+                  value={parseWallClock(deadline)}
+                  placeholderValue={stagePlaceholder}
+                  onChange={(value) => {
+                    setDeadline(toWallClock(value))
+                    setErrors((prev) => ({ ...prev, deadline: undefined, startsAt: undefined }))
+                  }}
+                  onBlur={checkOrder}
+                  isInvalid={!!errors.deadline}
+                  errorMessage={errors.deadline}
+                />
               </div>
-              <DatePicker
-                label={t('tasks.deadlineLabel')}
-                granularity="minute"
-                hourCycle={24}
-                isRequired
-                value={parseWallClock(deadline)}
-                placeholderValue={stagePlaceholder}
-                onChange={(value) => {
-                  setDeadline(toWallClock(value))
-                  setErrors((prev) => ({ ...prev, deadline: undefined, startsAt: undefined }))
-                }}
-                onBlur={checkOrder}
-                isInvalid={!!errors.deadline}
-                errorMessage={errors.deadline}
-              />
-            </div>
 
-            {officials.length === 0 ? (
-              <p className="text-[14px] text-ink-soft">{t('tasks.noOfficials')}</p>
-            ) : (
-              <Select
-                label={t('tasks.assigneesLabel')}
-                description={t('tasks.assigneesHint')}
-                selectionMode="multiple"
-                selectedKeys={assigneeIds}
-                onSelectionChange={(keys) =>
-                  setAssigneeIds(Array.from(keys).filter((k): k is string => typeof k === 'string'))
-                }
+              {officials.length === 0 ? (
+                <p className="text-[14px] text-ink-soft">{t('tasks.noOfficials')}</p>
+              ) : (
+                <Select
+                  label={t('tasks.assigneesLabel')}
+                  description={t('tasks.assigneesHint')}
+                  selectionMode="multiple"
+                  selectedKeys={assigneeIds}
+                  onSelectionChange={(keys) =>
+                    setAssigneeIds(
+                      Array.from(keys).filter((k): k is string => typeof k === 'string')
+                    )
+                  }
+                >
+                  {officials.map((official) => (
+                    <SelectItem key={official.id}>{official.name}</SelectItem>
+                  ))}
+                </Select>
+              )}
+
+              {/* Sized to the field labels above, not HeroUI's 16px default. */}
+              <Checkbox
+                size="sm"
+                isSelected={done}
+                onValueChange={setDone}
+                classNames={{ label: 'text-[14px] text-ink' }}
               >
-                {officials.map((official) => (
-                  <SelectItem key={official.id}>{official.name}</SelectItem>
-                ))}
-              </Select>
-            )}
+                {t('tasks.doneLabel')}
+              </Checkbox>
+            </ModalBody>
 
-            {/* Sized to the field labels above, not HeroUI's 16px default. */}
-            <Checkbox
-              size="sm"
-              isSelected={done}
-              onValueChange={setDone}
-              classNames={{ label: 'text-[14px] text-ink' }}
-            >
-              {t('tasks.doneLabel')}
-            </Checkbox>
-          </ModalBody>
-
-          <ModalFooter className="items-center">
-            {isEdit && (
-              <LinkButton
-                tone="danger"
-                className="mr-auto"
-                onPress={() => setDeleteDialogOpen(true)}
-                isDisabled={isBusy}
-              >
-                {t('tasks.delete')}
-              </LinkButton>
-            )}
-            <Button variant="light" onPress={onClose} isDisabled={isBusy}>
-              {t('actions.cancel', { ns: 'common' })}
-            </Button>
-            <Button color="primary" onPress={handleSave} isDisabled={isBusy} isLoading={isSaving}>
-              {isSaving ? t('tasks.saving') : t('tasks.save')}
-            </Button>
-          </ModalFooter>
+            <ModalFooter className="items-center">
+              {isEdit && (
+                <LinkButton
+                  tone="danger"
+                  className="mr-auto"
+                  onPress={() => setDeleteDialogOpen(true)}
+                  isDisabled={isBusy}
+                >
+                  {t('tasks.delete')}
+                </LinkButton>
+              )}
+              <Button variant="light" onPress={onClose} isDisabled={isBusy}>
+                {t('actions.cancel', { ns: 'common' })}
+              </Button>
+              <Button type="submit" color="primary" isDisabled={isBusy} isLoading={isSaving}>
+                {isSaving ? t('tasks.saving') : t('tasks.save')}
+              </Button>
+            </ModalFooter>
+          </ModalForm>
         </ModalContent>
       </Modal>
 

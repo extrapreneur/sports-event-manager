@@ -56,23 +56,22 @@ vi.mock('@/lib/logger', () => ({
 // under test actually depends on (onPress, value/onValueChange, isInvalid/errorMessage,
 // isOpen).
 vi.mock('@heroui/react', () => {
+  // `type` is passed through: the add dialog's primary button is a submit
+  // button inside a form (N89), and fires through the form, not onPress.
   const Button = ({
     children,
     onPress,
     isDisabled,
     isLoading,
+    type = 'button',
   }: {
     children?: ReactNode
     onPress?: () => void
     isDisabled?: boolean
     isLoading?: boolean
+    type?: 'button' | 'submit'
   }) => (
-    <button
-      type="button"
-      disabled={isDisabled}
-      data-loading={isLoading}
-      onClick={() => onPress?.()}
-    >
+    <button type={type} disabled={isDisabled} data-loading={isLoading} onClick={() => onPress?.()}>
       {children}
     </button>
   )
