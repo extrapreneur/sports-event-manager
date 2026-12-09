@@ -1368,6 +1368,7 @@ export type Database = {
           is_active: boolean
           name: string
           slug: string
+          sms_period_start: string
           sms_sender_id: string | null
           tier: string
         }
@@ -1380,6 +1381,7 @@ export type Database = {
           is_active?: boolean
           name: string
           slug: string
+          sms_period_start?: string
           sms_sender_id?: string | null
           tier?: string
         }
@@ -1391,6 +1393,7 @@ export type Database = {
           is_active?: boolean
           name?: string
           slug?: string
+          sms_period_start?: string
           sms_sender_id?: string | null
           tier?: string
         }
