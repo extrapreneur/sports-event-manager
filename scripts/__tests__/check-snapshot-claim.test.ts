@@ -19,7 +19,7 @@ const SCRIPT = path.resolve(import.meta.dirname, '../check-snapshot-claim.sh')
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 
 function run(fixture: string) {
-  const result = spawnSync(SCRIPT, [path.join(FIXTURES, fixture)], {
+  const result = spawnSync('bash', [SCRIPT, path.join(FIXTURES, fixture)], {
     encoding: 'utf8',
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
@@ -99,7 +99,7 @@ describe('check-snapshot-claim.sh', () => {
 
   describe('usage', () => {
     it('exits 2 when the file does not exist', () => {
-      const result = spawnSync(SCRIPT, [path.join(FIXTURES, 'does-not-exist.sql')], {
+      const result = spawnSync('bash', [SCRIPT, path.join(FIXTURES, 'does-not-exist.sql')], {
         encoding: 'utf8',
       })
       expect(result.status).toBe(2)
@@ -107,7 +107,7 @@ describe('check-snapshot-claim.sh', () => {
     })
 
     it('exits 2 when no argument is given', () => {
-      const result = spawnSync(SCRIPT, [], { encoding: 'utf8' })
+      const result = spawnSync('bash', [SCRIPT], { encoding: 'utf8' })
       expect(result.status).toBe(2)
       expect(result.stderr).toContain('Usage:')
     })

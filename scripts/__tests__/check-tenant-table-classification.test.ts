@@ -21,7 +21,7 @@ const listed = readFileSync(LIST, 'utf8')
 const scopeOutput = (tables: string[]) => tables.map((t) => `${t}|tenant_id = 'x'`).join('\n')
 
 function run(tables: string[]) {
-  const result = spawnSync(SCRIPT, ['-'], { input: scopeOutput(tables), encoding: 'utf8' })
+  const result = spawnSync('bash', [SCRIPT, '-'], { input: scopeOutput(tables), encoding: 'utf8' })
   return { status: result.status, out: result.stdout + result.stderr }
 }
 

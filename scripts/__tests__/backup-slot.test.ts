@@ -10,7 +10,7 @@ const SCRIPT = path.resolve(import.meta.dirname, '../ops/backup-slot.sh')
 
 function run(iso: string) {
   const seconds = String(Math.floor(new Date(iso).getTime() / 1000))
-  const result = spawnSync(SCRIPT, [seconds], { encoding: 'utf8' })
+  const result = spawnSync('bash', [SCRIPT, seconds], { encoding: 'utf8' })
   expect(result.status, result.stderr).toBe(0)
   const out = Object.fromEntries(
     result.stdout
@@ -44,7 +44,8 @@ describe('backup-slot.sh', () => {
       const { slot, week } = run(iso)
       expect(slot, `ISO week ${week}`).toBe(Number(week) % 4)
     }
-  })
+    // 53 script runs: starting bash takes ~100 ms on Windows, past the default 5 s (B45).
+  }, 30_000)
 
   it('puts Monday and Sunday of the same ISO week in the same slot', () => {
     // A manual run on Monday 2026-11-16 and the scheduled one on 2026-11-22 were both week 47.
@@ -61,7 +62,7 @@ describe('backup-slot.sh', () => {
   })
 
   it('rejects an argument that is not a number of seconds', () => {
-    const result = spawnSync(SCRIPT, ['2026-11-24'], { encoding: 'utf8' })
+    const result = spawnSync('bash', [SCRIPT, '2026-11-24'], { encoding: 'utf8' })
     expect(result.status).toBe(2)
   })
 })
