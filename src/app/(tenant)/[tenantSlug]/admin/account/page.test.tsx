@@ -87,7 +87,13 @@ function mockUser(
   userId: string | null,
   _userMetadata: Record<string, unknown> = {},
   fromMock: ReturnType<typeof vi.fn> = vi.fn(),
-  tenant: unknown = { id: TENANT_ID, slug: 'viadal', color_palette: 'blue', is_active: true }
+  tenant: unknown = {
+    id: TENANT_ID,
+    slug: 'viadal',
+    color_palette: 'blue',
+    is_active: true,
+    tier: 'professional',
+  }
 ) {
   vi.mocked(getCurrentUser).mockResolvedValue((userId ? { id: userId } : null) as never)
   vi.mocked(getAdminTenant).mockResolvedValue(tenant as never)
@@ -161,6 +167,7 @@ describe('AdminAccountPage', () => {
       language: 'en',
       layout: 'desktop',
       vapidPublicKey: null,
+      announcementSms: true,
       iceContact: null,
     })
   })

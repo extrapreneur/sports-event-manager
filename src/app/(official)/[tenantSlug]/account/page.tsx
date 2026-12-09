@@ -93,6 +93,7 @@ export default async function OfficialAccountPage({ params }: Props) {
         // Dockerfile ARG plus a build-arg in every deploy workflow; a runtime
         // env var on the Container App needs neither.
         vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
+        announcementSms={hasFeature(tenant.tier, 'announcementSms')}
         iceContact={iceContact}
         feedbackHref={`/${tenantSlug}/feedback`}
         feedbackInApp={hasFeature(tenant.tier, 'feedback')}
