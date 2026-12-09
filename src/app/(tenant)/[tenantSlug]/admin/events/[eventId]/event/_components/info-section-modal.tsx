@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@heroui/react'
 import { Button } from '@/components/ui/button'
+import { ModalForm } from '@/components/ui/modal-form'
 import { Input, Textarea } from '@/components/ui/form-fields'
 import { useTranslation } from '@/lib/i18n/client'
 import { resizeImage } from '@/lib/image/resize-image'
@@ -124,7 +125,7 @@ export default function InfoSectionModal({ tenantId, eventId, section, onSaved, 
     >
       <ModalContent>
         {(onModalClose) => (
-          <>
+          <ModalForm onSubmit={handleSave} isDisabled={isSaving}>
             <ModalHeader className="text-sm font-semibold">
               {section
                 ? t('eventConfig.editInfoSectionTitle')
@@ -270,11 +271,11 @@ export default function InfoSectionModal({ tenantId, eventId, section, onSaved, 
               <Button variant="light" onPress={onModalClose} isDisabled={isSaving}>
                 {t('eventConfig.cancel')}
               </Button>
-              <Button color="primary" onPress={handleSave} isLoading={isSaving}>
+              <Button type="submit" color="primary" isLoading={isSaving}>
                 {t('eventConfig.infoSectionSave')}
               </Button>
             </ModalFooter>
-          </>
+          </ModalForm>
         )}
       </ModalContent>
     </Modal>

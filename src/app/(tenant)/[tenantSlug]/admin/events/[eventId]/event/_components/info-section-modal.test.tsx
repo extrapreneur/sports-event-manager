@@ -46,8 +46,17 @@ vi.mock('@/components/ui/form-fields', () => {
 })
 
 vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
-    <button type="button" onClick={() => onPress?.()}>
+  // `type` is passed through: Save is a submit button inside a form (N89).
+  Button: ({
+    children,
+    onPress,
+    type = 'button',
+  }: {
+    children?: ReactNode
+    onPress?: () => void
+    type?: 'button' | 'submit'
+  }) => (
+    <button type={type} onClick={() => onPress?.()}>
       {children}
     </button>
   ),
