@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useOptimistic, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ChevronRight, ClipboardList, MoreHorizontal, TriangleAlert } from 'lucide-react'
 import {
@@ -54,6 +54,13 @@ import type { ClaimCounts, ClaimFilter, ClaimStatus } from '@/lib/participants/c
 
 import { IceContactSection } from '../../../../_components/ice-contact-section'
 import { ClaimLinkActions } from './claim-link-actions'
+
+interface Filters {
+  claim: ClaimFilter
+  stage: string | null
+  withdrawn: boolean
+  hidden: boolean
+}
 
 /** Bib, Name, Class, Club, Nation, Gender, Phone, Claim status, Stages, ⋯ */
 const COLUMN_COUNT = 10
@@ -156,6 +163,18 @@ export default function ParticipantsList({
   const [outcomes, setOutcomes] = useState<StageImportOutcome[] | null>(null)
   const [selectedStages, setSelectedStages] = useState<string[]>([])
   const [isPending, startTransition] = useTransition()
+  // B48: navigation between filters/pages gets its own transition, so the
+  // import and add buttons (which spin on isPending) stay still meanwhile.
+  const [isNavigating, startNavigation] = useTransition()
+  // B48: the filter controls render from this, not straight from the props.
+  // The props only change once the server has re-run every query for the
+  // new URL; until then the clicked tab or checkbox would look ignored.
+  const [filters, setOptimisticFilters] = useOptimistic<Filters>({
+    claim: claimFilter,
+    stage: selectedStageId,
+    withdrawn: showWithdrawn,
+    hidden: showHidden,
+  })
   const [removeTarget, setRemoveTarget] = useState<ParticipantRow | null>(null)
   // The row whose hide/remove is in flight, so only its ⋯ button spins.
   const [rowPendingId, setRowPendingId] = useState<string | null>(null)
@@ -183,13 +202,26 @@ export default function ParticipantsList({
   // filtered across a refresh and can be linked to, and the page itself
   // re-queries rather than filtering a page's worth of rows in the browser
   // (which would silently filter only the current page).
-  function setParam(key: string, value: string | null) {
-    const params = new URLSearchParams(window.location.search)
-    if (value === null) params.delete(key)
-    else params.set(key, value)
-    // Any filter change invalidates the current page number.
-    params.delete('page')
-    router.push(eventPath(`participants?${params.toString()}`))
+  //
+  // B48: the URL is built from the optimistic filters, not from
+  // window.location — the URL only updates when a navigation commits, so a
+  // second click before the first one lands would otherwise drop it.
+  function navigate(next: Filters, nextPage: number | null) {
+    const params = new URLSearchParams()
+    if (next.claim !== 'all') params.set('claim', next.claim)
+    if (next.stage) params.set('stage', next.stage)
+    if (next.withdrawn) params.set('withdrawn', '1')
+    if (next.hidden) params.set('hidden', '1')
+    if (nextPage !== null) params.set('page', String(nextPage))
+    startNavigation(() => {
+      setOptimisticFilters(next)
+      router.push(eventPath(`participants?${params.toString()}`))
+    })
+  }
+
+  // Any filter change invalidates the current page number.
+  function setFilter(patch: Partial<Filters>) {
+    navigate({ ...filters, ...patch }, null)
   }
 
   function runImport() {
@@ -444,18 +476,15 @@ export default function ParticipantsList({
             )}
           </p>
         )}
-        <ClaimFilterTabs
-          value={claimFilter}
-          onChange={(next) => setParam('claim', next === 'all' ? null : next)}
-        />
+        <ClaimFilterTabs value={filters.claim} onChange={(next) => setFilter({ claim: next })} />
       </div>
 
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <Select
           label={t('participants.filters.stage')}
-          selectedKeys={[selectedStageId ?? 'all']}
+          selectedKeys={[filters.stage ?? 'all']}
           className="max-w-xs"
-          onChange={(e) => setParam('stage', e.target.value === 'all' ? null : e.target.value)}
+          onChange={(e) => setFilter({ stage: e.target.value === 'all' ? null : e.target.value })}
         >
           {[
             <SelectItem key="all">{t('participants.filters.allStages')}</SelectItem>,
@@ -464,203 +493,212 @@ export default function ParticipantsList({
         </Select>
 
         <Checkbox
-          isSelected={showWithdrawn}
-          onValueChange={(checked) => setParam('withdrawn', checked ? '1' : null)}
+          isSelected={filters.withdrawn}
+          onValueChange={(checked) => setFilter({ withdrawn: checked })}
           classNames={{ label: 'text-[15px] text-ink-soft' }}
         >
           {t('participants.filters.showWithdrawn')}
         </Checkbox>
 
         <Checkbox
-          isSelected={showHidden}
-          onValueChange={(checked) => setParam('hidden', checked ? '1' : null)}
+          isSelected={filters.hidden}
+          onValueChange={(checked) => setFilter({ hidden: checked })}
           classNames={{ label: 'text-[15px] text-ink-soft' }}
         >
           {t('participants.filters.showHidden')}
         </Checkbox>
       </div>
 
-      {participants.length === 0 ? (
-        <EmptyStateCard
-          Icon={ClipboardList}
-          title={t('participants.empty.title')}
-          description={t('participants.empty.description')}
-        >
-          <Button
-            color="primary"
-            isDisabled={importableStages.length === 0}
-            onPress={() => {
-              setOutcomes(null)
-              setSelectedStages(importableStages.map((s) => s.id))
-              setImportOpen(true)
+      {/* B48: the rows below still belong to the previous filters until the
+          server answers; dim them so the click visibly did something. */}
+      <div
+        aria-busy={isNavigating}
+        className={`transition-opacity duration-150 ${isNavigating ? 'pointer-events-none opacity-50' : ''}`}
+      >
+        {participants.length === 0 ? (
+          <EmptyStateCard
+            Icon={ClipboardList}
+            title={t('participants.empty.title')}
+            description={t('participants.empty.description')}
+          >
+            <Button
+              color="primary"
+              isDisabled={importableStages.length === 0}
+              onPress={() => {
+                setOutcomes(null)
+                setSelectedStages(importableStages.map((s) => s.id))
+                setImportOpen(true)
+              }}
+            >
+              {t('participants.import.button')}
+            </Button>
+          </EmptyStateCard>
+        ) : (
+          <Table
+            aria-label={t('participants.title')}
+            // Same treatment as the officials roster and the system-admin
+            // tenant list: the shared card surface, the theme accent line, and
+            // a rule between rows that stops before the card's own edge.
+            classNames={{
+              wrapper: `${CARD_SURFACE} p-4 card-accent-primary`,
+              th: 'bg-status-neutral-bg text-[14px] font-medium text-ink-soft first:rounded-l-lg last:rounded-r-lg',
+              tr: 'border-b border-edge-soft last:border-b-0',
+              td: 'py-4',
             }}
           >
-            {t('participants.import.button')}
-          </Button>
-        </EmptyStateCard>
-      ) : (
-        <Table
-          aria-label={t('participants.title')}
-          // Same treatment as the officials roster and the system-admin
-          // tenant list: the shared card surface, the theme accent line, and
-          // a rule between rows that stops before the card's own edge.
-          classNames={{
-            wrapper: `${CARD_SURFACE} p-4 card-accent-primary`,
-            th: 'bg-status-neutral-bg text-[14px] font-medium text-ink-soft first:rounded-l-lg last:rounded-r-lg',
-            tr: 'border-b border-edge-soft last:border-b-0',
-            td: 'py-4',
-          }}
-        >
-          <TableHeader>
-            <TableColumn>{t('participants.columns.bib')}</TableColumn>
-            <TableColumn>{t('participants.columns.name')}</TableColumn>
-            <TableColumn className={SHOW_FROM_SM}>{t('participants.columns.category')}</TableColumn>
-            <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.club')}</TableColumn>
-            <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.nation')}</TableColumn>
-            <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.gender')}</TableColumn>
-            <TableColumn className={SHOW_FROM_MD}>{t('participants.columns.phone')}</TableColumn>
-            <TableColumn>{t('participants.columns.claimStatus')}</TableColumn>
-            <TableColumn className={SHOW_FROM_MD}>{t('participants.columns.stages')}</TableColumn>
-            {/* Same ⋯ column as the officials roster (N27): narrow,
+            <TableHeader>
+              <TableColumn>{t('participants.columns.bib')}</TableColumn>
+              <TableColumn>{t('participants.columns.name')}</TableColumn>
+              <TableColumn className={SHOW_FROM_SM}>
+                {t('participants.columns.category')}
+              </TableColumn>
+              <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.club')}</TableColumn>
+              <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.nation')}</TableColumn>
+              <TableColumn className={SHOW_FROM_LG}>{t('participants.columns.gender')}</TableColumn>
+              <TableColumn className={SHOW_FROM_MD}>{t('participants.columns.phone')}</TableColumn>
+              <TableColumn>{t('participants.columns.claimStatus')}</TableColumn>
+              <TableColumn className={SHOW_FROM_MD}>{t('participants.columns.stages')}</TableColumn>
+              {/* Same ⋯ column as the officials roster (N27): narrow,
                 right-aligned, labelled only for screen readers. */}
-            <TableColumn width={64} align="end">
-              <span className="sr-only">{t('participants.actions.column')}</span>
-            </TableColumn>
-          </TableHeader>
-          <TableBody>
-            {participants.flatMap((p) => {
-              const isExpanded = expanded.has(p.id)
-              // Same two-row pattern as OFF-01: the roster row, and the
-              // detail panel beneath it only while open. An array, not a
-              // fragment, because HeroUI's TableBody reads its children as a
-              // collection.
-              return [
-                <TableRow
-                  key={p.id}
-                  className={p.withdrawnAt || p.hiddenAt ? 'opacity-60' : undefined}
-                >
-                  <TableCell className="text-[15px] tabular-nums text-ink-soft">
-                    {p.bib ?? '—'}
-                  </TableCell>
-                  <TableCell className="text-[15px] font-medium text-ink">
-                    {/* The name is the disclosure control, as on OFF-01: a
+              <TableColumn width={64} align="end">
+                <span className="sr-only">{t('participants.actions.column')}</span>
+              </TableColumn>
+            </TableHeader>
+            <TableBody>
+              {participants.flatMap((p) => {
+                const isExpanded = expanded.has(p.id)
+                // Same two-row pattern as OFF-01: the roster row, and the
+                // detail panel beneath it only while open. An array, not a
+                // fragment, because HeroUI's TableBody reads its children as a
+                // collection.
+                return [
+                  <TableRow
+                    key={p.id}
+                    className={p.withdrawnAt || p.hiddenAt ? 'opacity-60' : undefined}
+                  >
+                    <TableCell className="text-[15px] tabular-nums text-ink-soft">
+                      {p.bib ?? '—'}
+                    </TableCell>
+                    <TableCell className="text-[15px] font-medium text-ink">
+                      {/* The name is the disclosure control, as on OFF-01: a
                       wide target, and the row stays inert so the ⋯ menu's
                       clicks are not swallowed by it. */}
-                    <button
-                      type="button"
-                      onClick={() => toggleExpanded(p.id)}
-                      aria-expanded={isExpanded}
-                      aria-controls={`participant-detail-${p.id}`}
-                      className="flex w-full flex-wrap items-center gap-2 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tenant-primary"
-                    >
-                      <ChevronRight
-                        className={`size-4 shrink-0 text-ink-faint transition-transform ${
-                          isExpanded ? 'rotate-90' : ''
-                        }`}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                      {p.name ?? '—'}
-                      {p.withdrawnAt && (
-                        <Chip
-                          size="sm"
-                          variant="flat"
-                          className="bg-status-pending-bg text-status-pending-text"
-                        >
-                          {t('participants.withdrawn')}
-                        </Chip>
-                      )}
-                      {p.hiddenAt && (
-                        <Chip
-                          size="sm"
-                          variant="flat"
-                          className="bg-status-neutral-bg text-status-neutral-text"
-                        >
-                          {t('participants.hidden')}
-                        </Chip>
-                      )}
-                      {p.source === 'manual' && (
-                        <Chip
-                          size="sm"
-                          variant="flat"
-                          className="bg-status-neutral-bg text-status-neutral-text"
-                        >
-                          {t('participants.manual')}
-                        </Chip>
-                      )}
-                    </button>
-                  </TableCell>
-                  <TableCell className={`${SHOW_FROM_SM} text-[15px] text-ink-soft`}>
-                    {p.category ?? '—'}
-                  </TableCell>
-                  <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
-                    {p.club ?? '—'}
-                  </TableCell>
-                  <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
-                    {p.nation ?? '—'}
-                  </TableCell>
-                  <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
-                    {p.gender ?? '—'}
-                  </TableCell>
-                  {/* Always shown, empty until filled: Race Results does not
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(p.id)}
+                        aria-expanded={isExpanded}
+                        aria-controls={`participant-detail-${p.id}`}
+                        className="flex w-full flex-wrap items-center gap-2 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tenant-primary"
+                      >
+                        <ChevronRight
+                          className={`size-4 shrink-0 text-ink-faint transition-transform ${
+                            isExpanded ? 'rotate-90' : ''
+                          }`}
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                        {p.name ?? '—'}
+                        {p.withdrawnAt && (
+                          <Chip
+                            size="sm"
+                            variant="flat"
+                            className="bg-status-pending-bg text-status-pending-text"
+                          >
+                            {t('participants.withdrawn')}
+                          </Chip>
+                        )}
+                        {p.hiddenAt && (
+                          <Chip
+                            size="sm"
+                            variant="flat"
+                            className="bg-status-neutral-bg text-status-neutral-text"
+                          >
+                            {t('participants.hidden')}
+                          </Chip>
+                        )}
+                        {p.source === 'manual' && (
+                          <Chip
+                            size="sm"
+                            variant="flat"
+                            className="bg-status-neutral-bg text-status-neutral-text"
+                          >
+                            {t('participants.manual')}
+                          </Chip>
+                        )}
+                      </button>
+                    </TableCell>
+                    <TableCell className={`${SHOW_FROM_SM} text-[15px] text-ink-soft`}>
+                      {p.category ?? '—'}
+                    </TableCell>
+                    <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
+                      {p.club ?? '—'}
+                    </TableCell>
+                    <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
+                      {p.nation ?? '—'}
+                    </TableCell>
+                    <TableCell className={`${SHOW_FROM_LG} text-[15px] text-ink-soft`}>
+                      {p.gender ?? '—'}
+                    </TableCell>
+                    {/* Always shown, empty until filled: Race Results does not
                     expose phone numbers, so an imported row has none until
                     someone links it. */}
-                  <TableCell className={`${SHOW_FROM_MD} text-[15px] text-ink-soft`}>
-                    {/* Free text, not normalised on save — hence not
+                    <TableCell className={`${SHOW_FROM_MD} text-[15px] text-ink-soft`}>
+                      {/* Free text, not normalised on save — hence not
                       formatPhoneForDisplay, which assumes the stored E.164. */}
-                    {p.phone ? formatEnteredPhoneForDisplay(p.phone) : '—'}
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="sm" variant="flat" className={CLAIM_STATUS_CHIP[p.claimStatus]}>
-                      {t(`participants.claim.${p.claimStatus}`)}
-                    </Chip>
-                  </TableCell>
-                  <TableCell className={`${SHOW_FROM_MD} text-[15px] text-ink-soft`}>
-                    {p.stageIds.length === 0
-                      ? '—'
-                      : stages
-                          .filter((s) => p.stageIds.includes(s.id))
-                          .map((s) => s.name)
-                          .join(', ')}
-                  </TableCell>
-                  <TableCell>
-                    <ParticipantActionsMenu
-                      participant={p}
-                      busy={rowPendingId === p.id}
-                      t={t}
-                      onToggleHidden={() => toggleHidden(p)}
-                      onRemove={() => setRemoveTarget(p)}
-                    />
-                  </TableCell>
-                </TableRow>,
-                ...(isExpanded
-                  ? [
-                      <TableRow key={`${p.id}-detail`}>
-                        {/* One cell spanning every column, and the row's only
+                      {p.phone ? formatEnteredPhoneForDisplay(p.phone) : '—'}
+                    </TableCell>
+                    <TableCell>
+                      <Chip size="sm" variant="flat" className={CLAIM_STATUS_CHIP[p.claimStatus]}>
+                        {t(`participants.claim.${p.claimStatus}`)}
+                      </Chip>
+                    </TableCell>
+                    <TableCell className={`${SHOW_FROM_MD} text-[15px] text-ink-soft`}>
+                      {p.stageIds.length === 0
+                        ? '—'
+                        : stages
+                            .filter((s) => p.stageIds.includes(s.id))
+                            .map((s) => s.name)
+                            .join(', ')}
+                    </TableCell>
+                    <TableCell>
+                      <ParticipantActionsMenu
+                        participant={p}
+                        busy={rowPendingId === p.id}
+                        t={t}
+                        onToggleHidden={() => toggleHidden(p)}
+                        onRemove={() => setRemoveTarget(p)}
+                      />
+                    </TableCell>
+                  </TableRow>,
+                  ...(isExpanded
+                    ? [
+                        <TableRow key={`${p.id}-detail`}>
+                          {/* One cell spanning every column, and the row's only
                           cell: React Stately throws unless a row's colSpans
                           add up to the column count (see OFF-01). */}
-                        <TableCell
-                          colSpan={COLUMN_COUNT}
-                          id={`participant-detail-${p.id}`}
-                          className="bg-status-neutral-bg/40 p-0"
-                        >
-                          <ParticipantDetailPanel
-                            participant={p}
-                            ice={iceContacts[p.id] ?? null}
-                            busy={rowPendingId === p.id}
-                            onUnlink={() => setUnlinkTarget(p)}
-                            onKeepCurrent={() => keepCurrent(p)}
-                            onSwitch={(claim) => setSwitchTarget({ participant: p, claim })}
-                          />
-                        </TableCell>
-                      </TableRow>,
-                    ]
-                  : []),
-              ]
-            })}
-          </TableBody>
-        </Table>
-      )}
+                          <TableCell
+                            colSpan={COLUMN_COUNT}
+                            id={`participant-detail-${p.id}`}
+                            className="bg-status-neutral-bg/40 p-0"
+                          >
+                            <ParticipantDetailPanel
+                              participant={p}
+                              ice={iceContacts[p.id] ?? null}
+                              busy={rowPendingId === p.id}
+                              onUnlink={() => setUnlinkTarget(p)}
+                              onKeepCurrent={() => keepCurrent(p)}
+                              onSwitch={(claim) => setSwitchTarget({ participant: p, claim })}
+                            />
+                          </TableCell>
+                        </TableRow>,
+                      ]
+                    : []),
+                ]
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
 
       {(page > 1 || hasMore) && (
         <nav
@@ -670,7 +708,7 @@ export default function ParticipantsList({
           <Button
             variant="bordered"
             isDisabled={page <= 1}
-            onPress={() => setParam('page', String(page - 1))}
+            onPress={() => navigate(filters, page - 1)}
           >
             {t('participants.previous')}
           </Button>
@@ -678,7 +716,7 @@ export default function ParticipantsList({
           <Button
             variant="bordered"
             isDisabled={!hasMore}
-            onPress={() => setParam('page', String(page + 1))}
+            onPress={() => navigate(filters, page + 1)}
           >
             {t('participants.next')}
           </Button>

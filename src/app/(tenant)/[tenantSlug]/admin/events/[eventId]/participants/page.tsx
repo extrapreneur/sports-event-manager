@@ -77,13 +77,33 @@ export default async function ParticipantsPage({ params, searchParams }: Props) 
   // that is resolved here rather than in the client: the dialog can then
   // say "no link on this stage" instead of offering an import that cannot
   // run.
-  const { data: stageRows, error: stagesError } = await supabase
-    .from('event_stages')
-    .select('id, name, stage_type, results_url, position')
-    .eq('tenant_id', tenant.id)
-    .eq('event_id', eventId)
-    .eq('stage_type', 'race')
-    .order('position', { ascending: true })
+  //
+  // B48: these three do not depend on each other or on the filters, so they
+  // go out together — every filter click re-runs this page, and they were
+  // three sequential round trips before the participants query could start.
+  // N39 (PB6): the claim link and QR code are offered in every state, so they
+  // can be printed before publishing. Whether the list behind the link is
+  // open is the shared N36 check, shown as a notice while it is closed.
+  const [
+    { data: stageRows, error: stagesError },
+    { data: eventRow, error: eventError },
+    claimCounts,
+  ] = await Promise.all([
+    supabase
+      .from('event_stages')
+      .select('id, name, stage_type, results_url, position')
+      .eq('tenant_id', tenant.id)
+      .eq('event_id', eventId)
+      .eq('stage_type', 'race')
+      .order('position', { ascending: true }),
+    supabase
+      .from('events')
+      .select('name, status, claim_token')
+      .eq('tenant_id', tenant.id)
+      .eq('id', eventId)
+      .maybeSingle(),
+    fetchClaimCounts(supabase, { tenantId: tenant.id, eventId, op: 'admin/participants' }),
+  ])
 
   if (stagesError) {
     logQueryError(stagesError, {
@@ -102,16 +122,6 @@ export default async function ParticipantsPage({ params, searchParams }: Props) 
   }))
 
   const selectedStageId = stages.some((s) => s.id === stageParam) ? stageParam : undefined
-
-  // N39 (PB6): the claim link and QR code are offered in every state, so they
-  // can be printed before publishing. Whether the list behind the link is
-  // open is the shared N36 check, shown as a notice while it is closed.
-  const { data: eventRow, error: eventError } = await supabase
-    .from('events')
-    .select('name, status, claim_token')
-    .eq('tenant_id', tenant.id)
-    .eq('id', eventId)
-    .maybeSingle()
 
   if (eventError) {
     logQueryError(eventError, {
@@ -256,14 +266,11 @@ export default async function ParticipantsPage({ params, searchParams }: Props) 
   // runner a participant role in this tenant, which is what lets an admin
   // read it. Keyed by participant id so the client never sees user ids.
   const claimedRows = pageRows.filter((p) => p.user_id !== null)
-  const [iceByUserId, claimCounts] = await Promise.all([
-    fetchIceContactsByUserId(
-      supabase,
-      claimedRows.map((p) => p.user_id as string),
-      { op: 'admin/participants', tenantId: tenant.id }
-    ),
-    fetchClaimCounts(supabase, { tenantId: tenant.id, eventId, op: 'admin/participants' }),
-  ])
+  const iceByUserId = await fetchIceContactsByUserId(
+    supabase,
+    claimedRows.map((p) => p.user_id as string),
+    { op: 'admin/participants', tenantId: tenant.id }
+  )
   const iceContacts = Object.fromEntries(
     claimedRows.flatMap((p) => {
       const ice = iceByUserId[p.user_id as string]
