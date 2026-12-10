@@ -18,9 +18,26 @@ describe('proxy — matcher', () => {
     expect(unstable_doesMiddlewareMatch({ config, url: '/sw.js' })).toBe(false)
   })
 
-  it('does not run on the manifest icons', () => {
-    expect(unstable_doesMiddlewareMatch({ config, url: '/icon-512.png' })).toBe(false)
+  it.each([
+    '/icon-192.png',
+    '/icon-512.png',
+    '/icon-maskable-512.png',
+    '/apple-icon.png',
+    '/icon.svg',
+    '/favicon.ico',
+  ])('does not run on the static file %s', (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false)
   })
+
+  // Page URLs that merely end in an image extension must still get the nonce
+  // and the session check; src/app/claim/[token] and invite/[token] take any
+  // token, and not-found renders for anything else.
+  it.each(['/claim/abc.png', '/invite/abc.png', '/foo.svg', '/sw.js.map', '/robots.txtx'])(
+    'runs on %s',
+    (url) => {
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
+    }
+  )
 
   // N64: crawlers fetch robots.txt without cookies. Through the proxy it
   // would be redirected to /login, and a crawler that gets HTML instead of
