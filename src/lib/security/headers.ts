@@ -3,17 +3,27 @@
  *
  * Two consumers. next.config.ts imports buildSecurityHeaders for the static
  * headers, so this module must stay dependency-free: no '@/' aliases, no
- * server-only imports. src/proxy.ts calls buildCsp on every request. Both
- * read the NEXT_PUBLIC_* values, which are inlined at `next build` from the
- * Dockerfile's build args, including into the proxy bundle.
+ * server-only imports. src/proxy.ts calls buildCsp on every request.
+ * next.config.ts reads the NEXT_PUBLIC_* values at `next build` (from the
+ * Dockerfile's build args); the proxy bundle gets them inlined at build.
  *
  * WHERE THE CSP IS BUILT, AND WHY A NONCE (N83)
- * The CSP is not a static header. src/proxy.ts makes a nonce per request
- * and sends the policy itself; Next puts the same nonce on its own inline
- * and chunk scripts. 'strict-dynamic' lets a nonced script load further
- * scripts, so script-src needs no 'unsafe-inline' and no list of chunks.
- * The proxy's early returns (health, cron, JWKS, engine, OTP) get no CSP:
- * all are route handlers that never render HTML.
+ * src/proxy.ts makes a nonce per request and sends the nonce policy itself;
+ * Next puts the same nonce on its own inline and chunk scripts.
+ * 'strict-dynamic' lets a nonced script load further scripts, so script-src
+ * needs no 'unsafe-inline' and no list of chunks. The proxy's early returns
+ * (health, cron, JWKS, engine, OTP) get only the static policy below: all are
+ * route handlers that never render HTML.
+ *
+ * DURING THE TRIAL THE STATIC POLICY IS STILL THE ENFORCED ONE
+ * While enforceCsp is false the nonce policy is Report-Only, so
+ * buildSecurityHeaders keeps emitting the old B33 policy (buildStaticCsp,
+ * script-src 'self' 'unsafe-inline') as the enforced Content-Security-Policy.
+ * Browsers enforce one policy and report on the other independently, so
+ * script origins, connect-src, img-src, form-action, base-uri and object-src
+ * stay enforced throughout. The change that flips enforceCsp MUST remove the
+ * static policy (or keep it only for paths the proxy matcher excludes), or
+ * the two enforced policies intersect and 'unsafe-inline' no longer helps.
  *
  * The nonce only works while every page renders dynamically. A statically
  * rendered page gets no nonce on its scripts, and 'strict-dynamic' blocks
@@ -79,23 +89,16 @@ export function sentryCspReportUri(dsn: string | undefined, environment?: string
 
 export type CspInput = SecurityHeaderInput & { nonce: string }
 
-export function buildCsp(input: CspInput): string {
+function buildPolicy(input: SecurityHeaderInput, scriptSrc: (string | false)[]): string {
   const supabase = originOf(input.supabaseUrl)
   const supabaseWs = supabase ? supabase.replace(/^http/, 'ws') : null
   const reportUri = sentryCspReportUri(input.sentryDsn, input.sentryEnvironment)
 
   const directives: [string, ...(string | null | false)[]][] = [
     ['default-src', "'self'"],
-    // 'strict-dynamic': scripts loaded by a nonced script are trusted too, so
-    // Next's chunks need no allowlist. 'unsafe-eval' only in dev, where React
-    // uses eval for error stacks.
-    [
-      'script-src',
-      "'self'",
-      `'nonce-${input.nonce}'`,
-      "'strict-dynamic'",
-      input.isDev && "'unsafe-eval'",
-    ],
+    // Script sources are the only part that differs between the nonce policy
+    // and the static one, so the caller passes them in.
+    ['script-src', ...scriptSrc],
     // HeroUI and framer-motion write inline style attributes.
     ['style-src', "'self'", "'unsafe-inline'"],
     // Avatars and tenant logos are plain <img> straight from Supabase Storage;
@@ -124,8 +127,33 @@ export function buildCsp(input: CspInput): string {
     .join('; ')
 }
 
+/**
+ * The nonce policy (N83). 'strict-dynamic': scripts loaded by a nonced script
+ * are trusted too, so Next's chunks need no allowlist. 'unsafe-eval' only in
+ * dev, where React uses eval for error stacks.
+ */
+export function buildCsp(input: CspInput): string {
+  return buildPolicy(input, [
+    "'self'",
+    `'nonce-${input.nonce}'`,
+    "'strict-dynamic'",
+    input.isDev && "'unsafe-eval'",
+  ])
+}
+
+/**
+ * The static B33 policy, enforced during the nonce trial. 'unsafe-inline' for
+ * Next's inline bootstrap scripts, which a static header cannot nonce.
+ */
+export function buildStaticCsp(input: SecurityHeaderInput): string {
+  return buildPolicy(input, ["'self'", "'unsafe-inline'", input.isDev && "'unsafe-eval'"])
+}
+
 export function buildSecurityHeaders(input: SecurityHeaderInput): Header[] {
   const headers: Header[] = [
+    // Enforced while the nonce policy is Report-Only; see the module comment
+    // for what the change that flips enforceCsp must do to this line.
+    { key: 'Content-Security-Policy', value: buildStaticCsp(input) },
     // Browsers ignore frame-ancestors in a Report-Only policy, so this is
     // what stops clickjacking whenever the CSP is not enforced. Also covers
     // browsers without CSP level 2.

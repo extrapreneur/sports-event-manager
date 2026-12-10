@@ -112,7 +112,6 @@ describe('proxy — nonce CSP on the pass-through response', () => {
     const responseNonce = nonceIn(res.headers.get(CSP_HEADER))
     expect(responseNonce).toBeTruthy()
     expect(nonceIn(res.headers.get(FORWARDED_CSP))).toBe(responseNonce)
-    expect(res.headers.get('x-middleware-request-x-nonce')).toBe(responseNonce)
   })
 
   // setAll replaces the pass-through response. The replacement must forward

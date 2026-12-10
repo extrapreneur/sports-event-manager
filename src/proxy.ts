@@ -77,9 +77,10 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse
   }
 
-  // N83: nonce-based CSP. Any new early return must be non-HTML, or move
-  // below this point: a page served from above gets no nonce, and once the
-  // CSP is enforced 'strict-dynamic' blocks every script on it.
+  // N83: nonce-based CSP. A page returned early from above gets ONLY the old
+  // static policy (from next.config.ts): no nonce and no nonce/Report-Only
+  // policy, so it silently misses the nonce policy. Any new early return must
+  // therefore be non-HTML, or move below this point.
   //
   // Next reads the nonce from the CSP header of the FORWARDED REQUEST, not
   // from the response, so passThrough() sets it there as well. Every response
@@ -99,7 +100,9 @@ export async function proxy(request: NextRequest) {
 
   const passThrough = () => {
     const headers = new Headers(request.headers)
-    headers.set('x-nonce', nonce)
+    // No x-nonce header: Next reads the nonce from the forwarded CSP header
+    // below, and nothing in src reads it. Add x-nonce back together with its
+    // first reader (next/script or an inline script).
     headers.set(cspHeader, csp)
     return NextResponse.next({ request: { headers } })
   }
@@ -197,8 +200,11 @@ export async function proxy(request: NextRequest) {
 // a redirect on the service worker script fetch makes registration fail.
 // robots.txt (N64): crawlers fetch it without cookies, and a redirect to the
 // /login HTML would leave them with no rules at all.
+// Images are excluded by exact name (public/ and the metadata icons in
+// src/app), never by extension: a page URL such as /claim/<x>.png must still
+// get the nonce and the session check. A new static image needs an entry here.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico$|manifest\\.webmanifest$|sw\\.js$|robots\\.txt$|(?:icon-192|icon-512|icon-maskable-512|apple-icon)\\.png$|icon\\.svg$).*)',
   ],
 }

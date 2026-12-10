@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildCsp, buildSecurityHeaders, enforceCsp, sentryCspReportUri } from './headers'
+import {
+  buildCsp,
+  buildSecurityHeaders,
+  buildStaticCsp,
+  enforceCsp,
+  sentryCspReportUri,
+} from './headers'
 
 const PROD = {
   supabaseUrl: 'https://abcdefgh.supabase.co',
@@ -99,10 +105,17 @@ describe('buildCsp', () => {
 describe('buildSecurityHeaders', () => {
   const keys = (h: { key: string }[]) => h.map((x) => x.key)
 
-  it('leaves the CSP to src/proxy.ts, which sets it per request with a nonce', () => {
-    const sent = keys(buildSecurityHeaders(PROD))
-    expect(sent).not.toContain('Content-Security-Policy')
-    expect(sent).not.toContain('Content-Security-Policy-Report-Only')
+  it('enforces the static B33 policy while the nonce policy is Report-Only', () => {
+    expect(enforceCsp).toBe(false)
+    const headers = buildSecurityHeaders(PROD)
+    const csp = headers.find((h) => h.key === 'Content-Security-Policy')
+    expect(csp?.value).toBe(buildStaticCsp(PROD))
+    expect(keys(headers)).not.toContain('Content-Security-Policy-Report-Only')
+    expect(directive(csp!.value, 'script-src')).toEqual(["'self'", "'unsafe-inline'"])
+    expect(directive(csp!.value, 'connect-src')).toContain('https://abcdefgh.supabase.co')
+    expect(directive(csp!.value, 'form-action')).toEqual(["'self'"])
+    expect(directive(csp!.value, 'object-src')).toEqual(["'none'"])
+    expect(directive(csp!.value, 'base-uri')).toEqual(["'self'"])
   })
 
   it('always sends X-Frame-Options, since Report-Only frame-ancestors is ignored', () => {

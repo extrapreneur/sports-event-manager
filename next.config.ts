@@ -8,9 +8,9 @@ const nextConfig: NextConfig = {
   // X-Powered-By only advertises the framework and version to scanners.
   poweredByHeader: false,
   // B33: the static security headers on every response, including static
-  // files, sw.js and the manifest, which src/proxy.ts never sees. The CSP is
-  // not here: it carries a per-request nonce, so src/proxy.ts sets it (N83).
-  // See the module for what each header is for.
+  // files, sw.js and the manifest, which src/proxy.ts never sees. The static
+  // CSP stays enforced here during the N83 trial; the nonce policy is sent
+  // Report-Only by src/proxy.ts. See the module for what each header is for.
   async headers() {
     return [
       {
