@@ -9,8 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  # Docs-only PRs skip every job below except Format (Prettier also checks
+  # Markdown). A job skipped by its `if:` reports as passing, so the required
+  # status checks in the "Quality checks" ruleset are still satisfied --
+  # whereas `paths-ignore` on the workflow would leave them pending forever.
+  # The `!= 'false'` (not `== 'true'`) is deliberate: if this job itself
+  # fails, its output is empty and everything runs rather than skips green.
+  changes:
+    name: Detect docs-only change
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.docs-only.outputs.code }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect docs-only change
+        id: docs-only
+        uses: ./.github/actions/docs-only
+
   lint:
     name: Lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -51,6 +75,8 @@ jobs:
 
   typecheck:
     name: Typecheck
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -71,6 +97,8 @@ jobs:
 
   test:
     name: Unit tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -91,6 +119,8 @@ jobs:
 
   test-integration:
     name: Integration tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -206,6 +236,8 @@ jobs:
 
   test-e2e:
     name: E2E tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     # The suite drives a real browser through sign-in and every screen; it is
     # the slowest job here by a wide margin, so it gets a ceiling well above
@@ -407,6 +439,8 @@ jobs:
   # guard's result and the failing step's name says which one it was.
   migration-guards:
     name: Migration guards
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -710,6 +744,8 @@ jobs:
 
   build:
     name: Production build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
