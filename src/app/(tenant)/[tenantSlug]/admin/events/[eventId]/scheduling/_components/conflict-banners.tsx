@@ -1,6 +1,9 @@
-import { ArrowRight, CalendarOff, CircleX, Info } from 'lucide-react'
+import { ArrowRight, CalendarOff, CalendarRange, CircleX, Info } from 'lucide-react'
 import { useTranslation } from '@/lib/i18n/client'
+import { useLanguage } from '@/components/i18n-provider'
 import { LinkButton } from '@/components/ui/link-button'
+import { formatDayLabel } from '@/lib/scheduling/grid-logic'
+import type { DayConflictSummary } from '@/lib/scheduling/stage-conflicts'
 import type { SchedulingView } from './scheduling-types'
 import type {
   computeDoubleBookedDetails,
@@ -20,7 +23,7 @@ function ConflictBanner({
   tone: 'warning' | 'danger'
   icon: React.ReactNode
   heading: string
-  action: React.ReactNode
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   // Tinted surface, but body text stays near-neutral: a full-colour list on a
@@ -50,7 +53,7 @@ function ConflictBanner({
         <div className="min-w-0 flex-1 pt-0.5">
           <p className={`text-sm font-medium ${styles.heading}`}>{heading}</p>
           <ul className="mt-2 space-y-1.5 text-sm text-gray-700">{children}</ul>
-          <div className="mt-2.5 text-sm">{action}</div>
+          {action && <div className="mt-2.5 text-sm">{action}</div>}
         </div>
       </div>
     </div>
@@ -120,6 +123,67 @@ function ViewAction({
   )
 }
 
+/**
+ * The view to open when going to another day: the one that marks ALL of that
+ * day's conflicts, or null when they are split across both views — then the
+ * day's own banners, which name their view, take it from there.
+ */
+export function viewForDay(d: DayConflictSummary): SchedulingView | null {
+  const views = new Set<SchedulingView>()
+  if (d.overCapacity > 0) views.add(VIEW_FOR_CONFLICT.overCapacity)
+  if (d.doubleBooked > 0) views.add(VIEW_FOR_CONFLICT.doubleBooked)
+  if (d.unavailable > 0) views.add(VIEW_FOR_CONFLICT.unavailable)
+  return views.size === 1 ? [...views][0] : null
+}
+
+/**
+ * N90: conflicts on the stage's other days, one line per day. The selected
+ * day's banners are detailed and live; these are counts only, a pointer to
+ * where else there is work, with a link that goes there.
+ */
+function OtherDaysBanner({
+  days,
+  onGoToDay,
+}: {
+  days: DayConflictSummary[]
+  onGoToDay: (day: string, view: SchedulingView | null) => void
+}) {
+  const { t } = useTranslation('admin')
+  const language = useLanguage()
+  return (
+    <ConflictBanner
+      tone="warning"
+      icon={<CalendarRange className="h-4 w-4" />}
+      heading={t('scheduling.conflictOtherDaysHeading')}
+    >
+      {days.map((d) => {
+        const parts = [
+          d.overCapacity > 0 && t('scheduling.conflictDayOverCapacity', { count: d.overCapacity }),
+          d.doubleBooked > 0 && t('scheduling.conflictDayDoubleBooked', { count: d.doubleBooked }),
+          d.unavailable > 0 && t('scheduling.conflictDayUnavailable', { count: d.unavailable }),
+        ].filter(Boolean)
+        return (
+          <li key={d.day} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="font-medium text-gray-900">{formatDayLabel(d.day, language)}</span>
+            <span>{parts.join(', ')}</span>
+            <LinkButton
+              size="sm"
+              className="ml-auto"
+              endContent={<ArrowRight aria-hidden="true" className="h-4 w-4" />}
+              onPress={() => onGoToDay(d.day, viewForDay(d))}
+              aria-label={t('scheduling.conflictGoToDayLabel', {
+                day: formatDayLabel(d.day, language),
+              })}
+            >
+              {t('scheduling.conflictGoToDay')}
+            </LinkButton>
+          </li>
+        )
+      })}
+    </ConflictBanner>
+  )
+}
+
 export function ConflictBanners({
   overCapacityCount,
   overCapacityDetails,
@@ -129,10 +193,14 @@ export function ConflictBanners({
   view,
   gridOpen,
   onShowView,
+  otherDayConflicts = [],
+  onGoToDay = () => {},
 }: {
   view: SchedulingView
   gridOpen: boolean
   onShowView: (view: SchedulingView) => void
+  otherDayConflicts?: DayConflictSummary[]
+  onGoToDay?: (day: string, view: SchedulingView | null) => void
   overCapacityCount: number
   overCapacityDetails: OverCapacityDetail[]
   doubleBookedCount: number
@@ -145,6 +213,9 @@ export function ConflictBanners({
   )
   return (
     <>
+      {otherDayConflicts.length > 0 && (
+        <OtherDaysBanner days={otherDayConflicts} onGoToDay={onGoToDay} />
+      )}
       {overCapacityCount > 0 && (
         <ConflictBanner
           tone="warning"
