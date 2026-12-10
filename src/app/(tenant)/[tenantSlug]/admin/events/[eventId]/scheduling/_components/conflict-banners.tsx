@@ -1,5 +1,7 @@
-import { CalendarOff, CircleX, Info } from 'lucide-react'
+import { ArrowRight, CalendarOff, CircleX, Info } from 'lucide-react'
 import { useTranslation } from '@/lib/i18n/client'
+import { LinkButton } from '@/components/ui/link-button'
+import type { SchedulingView } from './scheduling-types'
 import type {
   computeDoubleBookedDetails,
   computeOverCapacityDetails,
@@ -12,11 +14,13 @@ function ConflictBanner({
   tone,
   icon,
   heading,
+  action,
   children,
 }: {
   tone: 'warning' | 'danger'
   icon: React.ReactNode
   heading: string
+  action: React.ReactNode
   children: React.ReactNode
 }) {
   // Tinted surface, but body text stays near-neutral: a full-colour list on a
@@ -46,6 +50,7 @@ function ConflictBanner({
         <div className="min-w-0 flex-1 pt-0.5">
           <p className={`text-sm font-medium ${styles.heading}`}>{heading}</p>
           <ul className="mt-2 space-y-1.5 text-sm text-gray-700">{children}</ul>
+          <div className="mt-2.5 text-sm">{action}</div>
         </div>
       </div>
     </div>
@@ -73,13 +78,61 @@ function groupByOfficial(details: UnavailableDetail[]) {
   return [...groups].map(([officialName, times]) => ({ officialName, times }))
 }
 
+/**
+ * Each conflict is marked in only ONE of the two grid views — over capacity in
+ * By work area (the orange cell), double-booking and time off in By person (the
+ * ⊗ and the corner badge). Without saying so, an admin on the other view read
+ * the banner, looked at the grid and found nothing to fix. So every banner
+ * names its view: a button that switches to it (and unfolds the grid if it was
+ * hidden), or, when the admin is already looking at it, a plain note.
+ */
+const VIEW_FOR_CONFLICT = {
+  overCapacity: 'by-work-area',
+  doubleBooked: 'by-person',
+  unavailable: 'by-person',
+} as const satisfies Record<string, SchedulingView>
+
+function ViewAction({
+  target,
+  view,
+  gridOpen,
+  onShowView,
+}: {
+  target: SchedulingView
+  view: SchedulingView
+  gridOpen: boolean
+  onShowView: (view: SchedulingView) => void
+}) {
+  const { t } = useTranslation('admin')
+  if (view === target && gridOpen) {
+    return <p className="text-ink-label">{t('scheduling.conflictMarkedBelow')}</p>
+  }
+  return (
+    <LinkButton
+      size="sm"
+      endContent={<ArrowRight aria-hidden="true" className="h-4 w-4" />}
+      onPress={() => onShowView(target)}
+    >
+      {target === 'by-person'
+        ? t('scheduling.conflictOpenByPerson')
+        : t('scheduling.conflictOpenByWorkArea')}
+    </LinkButton>
+  )
+}
+
 export function ConflictBanners({
   overCapacityCount,
   overCapacityDetails,
   doubleBookedCount,
   doubleBookedDetails,
   unavailableDetails,
+  view,
+  gridOpen,
+  onShowView,
 }: {
+  view: SchedulingView
+  gridOpen: boolean
+  onShowView: (view: SchedulingView) => void
   overCapacityCount: number
   overCapacityDetails: OverCapacityDetail[]
   doubleBookedCount: number
@@ -87,6 +140,9 @@ export function ConflictBanners({
   unavailableDetails: UnavailableDetail[]
 }) {
   const { t } = useTranslation('admin')
+  const action = (target: SchedulingView) => (
+    <ViewAction target={target} view={view} gridOpen={gridOpen} onShowView={onShowView} />
+  )
   return (
     <>
       {overCapacityCount > 0 && (
@@ -94,6 +150,7 @@ export function ConflictBanners({
           tone="warning"
           icon={<Info className="h-4 w-4" />}
           heading={t('scheduling.overCapacity', { count: overCapacityCount })}
+          action={action(VIEW_FOR_CONFLICT.overCapacity)}
         >
           {overCapacityDetails.map((d, i) => (
             <li key={i}>
@@ -107,6 +164,7 @@ export function ConflictBanners({
           tone="danger"
           icon={<CircleX className="h-4 w-4" />}
           heading={t('scheduling.doubleBooked', { count: doubleBookedCount })}
+          action={action(VIEW_FOR_CONFLICT.doubleBooked)}
         >
           {doubleBookedDetails.map((d, i) => (
             <li key={i}>
@@ -123,6 +181,7 @@ export function ConflictBanners({
           tone="warning"
           icon={<CalendarOff className="h-4 w-4" />}
           heading={t('scheduling.unavailableAssigned', { count: unavailableDetails.length })}
+          action={action(VIEW_FOR_CONFLICT.unavailable)}
         >
           {groupByOfficial(unavailableDetails).map((g) => (
             <li key={g.officialName} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">

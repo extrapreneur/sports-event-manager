@@ -129,6 +129,14 @@ export function SchedulingGrid({
       // Storage blocked: the choice lasts for this page only.
     }
   }
+
+  // A conflict banner's "Open the … view": switch to the view that marks the
+  // conflict, and unfold the grid if it was folded away — otherwise the
+  // switch would happen out of sight.
+  function showView(next: SchedulingView) {
+    setView(next)
+    if (!gridOpen) toggleGridOpen()
+  }
   const [selectedDay, setSelectedDay] = useState<string>(initialSelectedDay)
 
   // The assignments the server sent are scoped to `initialSelectedDay` — when the
@@ -633,6 +641,9 @@ export function SchedulingGrid({
         doubleBookedCount={doubleBookedCount}
         doubleBookedDetails={doubleBookedDetails}
         unavailableDetails={unavailableDetails}
+        view={view}
+        gridOpen={gridOpen}
+        onShowView={showView}
       />
 
       <div className="no-print mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
