@@ -79,8 +79,15 @@ Source for the mechanism: `node_modules/next/dist/docs/01-app/02-guides/content-
   needs the `Omit<…, 'enforceCsp'>`.
 - Remove `enforceCsp` from `SecurityHeaderInput`. Export it as one constant from this
   module; only `proxy.ts` reads it.
-- `buildSecurityHeaders` stops emitting `Content-Security-Policy` / `-Report-Only` and
-  returns the five static headers only.
+- **During the trial (`enforceCsp = false`), `buildSecurityHeaders` keeps emitting the
+  old B33 policy (`buildStaticCsp`) as the enforced `Content-Security-Policy`**, next to
+  the nonce policy the proxy sends as Report-Only. So framing, plugins, `<base>` and form
+  posts stay enforced throughout the trial. (Changed during implementation, `a146e71`:
+  the first version of this plan dropped it at once, which would have left prod with no
+  enforced CSP during the trial. Documented at `headers.ts:19-24`.)
+- **The flip removes it.** The PR that sets `enforceCsp = true` must also stop
+  `buildSecurityHeaders` emitting the static CSP, leaving the five static headers only.
+  See §5 step 5.
 - Rewrite three comment blocks that become false:
   - **lines 3-7** ("dependency-free", "evaluated at `next build`"): `buildCsp` now runs
     per request in the proxy. Reword rather than delete: `next.config.ts` still imports
@@ -190,7 +197,11 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
 3. Deploy Report-Only to **dev** (OTP needs dev, Twilio does not run locally). Watch
    Sentry CSP reports.
 4. Report-Only to **prod**, same watch.
-5. Flip `enforceCsp` to `true`: dev first, re-run the click-through, then prod.
+5. Flip `enforceCsp` to `true` in one PR that **also removes the static B33 CSP from
+   `buildSecurityHeaders`** (§3.1, `headers.ts:19-24`, the line marked at `headers.ts:154-156`).
+   Before merging, check that a page response carries exactly one
+   `Content-Security-Policy` header and that it has the nonce. Then dev first, re-run the
+   click-through, then prod.
 6. One week on prod with no new CSP reports in Sentry → card done.
 
 ## 6. Decisions
@@ -202,11 +213,14 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
 3. **Next's built-in global-error page is static and cannot carry a nonce.** If §5 step 2
    finds unnonced inline script there, the fix (a custom `src/app/global-error.tsx`) is a
    separate card, not absorbed into N83.
-4. **Accepted: `sw.js` and SVGs get no CSP.** The proxy matcher excludes them, so they
-   lose the static CSP they get today. A service worker is governed by the CSP on its own
+4. **Accepted: `sw.js` and SVGs get no CSP after the flip.** The proxy matcher excludes
+   them, so once §5 step 5 removes the static CSP they have none. (During the trial they
+   still get the static B33 one.) A service worker is governed by the CSP on its own
    script response, and an SVG opened directly can run script. Accepted because, checked
-   on `b1ce68f`, `sw.js` has no fetch handler and no `importScripts`, and `public/` holds
-   no SVGs. A static CSP for those paths was rejected: if it ever overlapped an HTML page,
-   a second policy without the nonce would block that page's scripts.
-   **Re-open if** an SVG is added to `public/`, or `sw.js` gains a fetch handler or
-   `importScripts`. The matcher already excludes `.svg`, so a new SVG gets no CSP at all.
+   on `b1ce68f`, `sw.js` has no fetch handler and no `importScripts`, `public/` holds no
+   SVGs, and the one SVG the app serves, `/icon.svg` from `src/app/icon.svg`, has no
+   `<script>`, event handlers or links. A static CSP for those paths alone was rejected:
+   it would need its own path list mirroring the matcher.
+   **Re-open if** an SVG is added (in `public/` or as an app icon), or `sw.js` gains a
+   fetch handler or `importScripts`. The matcher excludes `.svg`, so a new SVG gets no
+   CSP at all.
