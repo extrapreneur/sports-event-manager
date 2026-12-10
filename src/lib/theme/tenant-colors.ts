@@ -58,11 +58,19 @@ export const TENANT_PALETTES = {
   // environment when it was dropped. All three of its roles were under AA
   // before this round (3.78:1, 4.23:1 and 2.64:1); these are the handoff's
   // corrected values — 5.70:1, 7.90:1 and 6.32:1.
+  //
+  // The primary family was then desaturated from 83% to 48% (2026-12-10).
+  // The handoff's #7C3AED already had blue's luminance (0.134 vs 0.133), but
+  // a near-fully saturated violet still reads far louder than blue or teal at
+  // the same lightness — it was the one palette that did not sit quietly
+  // under the faint card rings. Lightness was re-solved at 48% so luminance
+  // stays between blue and teal (0.140): 5.52:1 against white, hover 7.17:1.
+  // The tint was re-solved the same way, onto the shared 0.9168.
   purple: {
-    primary: '262.1 83.3% 57.8%', //  #7C3AED
-    primaryHover: '262.1 83.3% 50.8%', // #6619EA
-    primaryTint: '262.1 84% 97.63%', // #F8F4FE
-    primaryTintText: '262.1 83.3% 50.8%', // #6619EA
+    primary: '262 48% 54%', //       #7B51C2
+    primaryHover: '262 48% 47%', //  #693EB1
+    primaryTint: '262 48% 97.19%', // #F7F4FB
+    primaryTintText: '262 48% 47%', // #693EB1
     secondary: '244.5 57.9% 50.6%', // #4338CA
     accent: '294.7 72.4% 39.8%', //   #A21CAF
     accentTint: '294.7 80.6% 94.5%', // #FAE6FC
