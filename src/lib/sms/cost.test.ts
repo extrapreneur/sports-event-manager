@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { totalUsage, costPerSegment, isUsingFallbackRate, startOfMonthUtc } from './cost'
+import { totalUsage, costPerSegment, isUsingFallbackRate } from './cost'
 import { parseSegments, parsePrice } from './usage'
 
 afterEach(() => {
@@ -127,20 +127,6 @@ describe('totalUsage', () => {
 
     expect(totals.segments).toBe(1000)
     expect(totals.amount).toBe(750)
-  })
-})
-
-describe('startOfMonthUtc', () => {
-  it('returns the first instant of the given month', () => {
-    expect(startOfMonthUtc(new Date('2026-10-19T14:30:00.000Z'))).toBe('2026-10-01T00:00:00.000Z')
-  })
-
-  it('does not roll back a month on the first of the month', () => {
-    expect(startOfMonthUtc(new Date('2026-10-01T00:00:00.000Z'))).toBe('2026-10-01T00:00:00.000Z')
-  })
-
-  it('handles a January date without rolling the year', () => {
-    expect(startOfMonthUtc(new Date('2026-01-15T12:00:00.000Z'))).toBe('2026-01-01T00:00:00.000Z')
   })
 })
 

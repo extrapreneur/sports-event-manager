@@ -1,6 +1,7 @@
 import { redirect, notFound } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
+import { hasFeature } from '@/lib/tiers/features'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import AccountForm from '@/app/(official)/[tenantSlug]/account/_components/account-form'
 import { countOfficialShifts } from '@/lib/scheduling/shift-count'
@@ -78,6 +79,7 @@ export default async function AdminAccountPage({ params }: Props) {
         // this, someone with both roles found the push row only on the
         // official surface and took its absence here for a bug.
         vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
+        announcementSms={hasFeature(tenant.tier, 'announcementSms')}
         iceContact={iceContact}
       />
     </div>

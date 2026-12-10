@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import { parsePageParam, pageRange, splitPage } from '@/lib/pagination'
 import { canPublish, isParticipantSideOpen } from '@/lib/events/participant-side'
+import { hasFeature } from '@/lib/tiers/features'
 import { CommunicationPanel, type ParticipantChannelState } from './_components/communication-panel'
 
 interface Props {
@@ -95,6 +96,7 @@ export default async function CommunicationPage({ params, searchParams }: Props)
         eventId={eventId}
         page={page}
         participantChannel={participantChannel}
+        sendsSms={hasFeature(tenant.tier, 'announcementSms')}
         announcements={{ participants: participants.items, officials: officials.items }}
         hasMore={{ participants: participants.hasMore, officials: officials.hasMore }}
       />

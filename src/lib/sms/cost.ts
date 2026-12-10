@@ -147,16 +147,3 @@ export function totalUsage(rows: UsageRow[]): SmsUsageTotals {
     amount: Math.round(segments * costPerSegment() * 100) / 100,
   }
 }
-
-/**
- * The first instant of the current calendar month in UTC.
- *
- * The card asks for a cap "per month", which needs a boundary. UTC rather than
- * Europe/Stockholm to match the wall-clock-UTC convention the rest of this
- * codebase stores timestamps in — a tenant's month would otherwise shift by an
- * hour twice a year, and a usage total that moves is worse than one that is
- * an hour out of step with a calendar.
- */
-export function startOfMonthUtc(now: Date = new Date()): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
-}

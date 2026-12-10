@@ -8,7 +8,7 @@ import {
   isTier,
   tiersWithFeature,
   featuresForTier,
-  monthlySmsCap,
+  yearlySmsAllowance,
   maxActiveEvents,
 } from './features'
 
@@ -121,20 +121,31 @@ describe('feature labels', () => {
   }
 })
 
-describe('monthlySmsCap', () => {
-  it('returns the cap for each tier', () => {
-    expect(monthlySmsCap('standard')).toBe(100)
-    expect(monthlySmsCap('premium')).toBe(200)
-    expect(monthlySmsCap('professional')).toBe(300)
+describe('yearlySmsAllowance', () => {
+  it('returns the N88 allowance for each tier', () => {
+    expect(yearlySmsAllowance('standard')).toBe(150)
+    expect(yearlySmsAllowance('premium')).toBe(1000)
+    expect(yearlySmsAllowance('professional')).toBe(3000)
   })
 
-  it('gives an unrecognised tier the lowest cap, never an unlimited one', () => {
+  it('gives an unrecognised tier the lowest allowance, never an unlimited one', () => {
     // Fails closed the same way maxTenantAdmins does: a renamed or
-    // hand-edited tier value restricts spending rather than removing the
+    // hand-edited tier value restricts sending rather than removing the
     // limit. Returning Infinity here would make a typo in the tiers table
     // silently uncap a tenant.
-    expect(monthlySmsCap('enterprise')).toBe(100)
-    expect(monthlySmsCap('')).toBe(100)
+    expect(yearlySmsAllowance('enterprise')).toBe(150)
+    expect(yearlySmsAllowance('')).toBe(150)
+  })
+})
+
+describe('announcementSms', () => {
+  // P6: Standard sends SMS for official invitations only.
+  it('is not available on standard', () => {
+    expect(hasFeature('standard', 'announcementSms')).toBe(false)
+  })
+
+  it('is available from premium up', () => {
+    expect(tiersWithFeature('announcementSms')).toEqual(['premium', 'professional'])
   })
 })
 

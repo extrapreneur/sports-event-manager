@@ -54,6 +54,11 @@ interface AccountFormProps {
    * officials row. Absent, the push row is not rendered.
    */
   vapidPublicKey?: string | null
+  /**
+   * N88 (P6): whether this tenant's tier sends announcements as SMS. False on
+   * Standard, where the push hints must not promise SMS alongside.
+   */
+  announcementSms?: boolean
   /** N37: the user's own ICE contact, or null when none is stored. */
   iceContact?: IceContact | null
   /**
@@ -79,6 +84,7 @@ export default function AccountForm({
   changeEventHref = null,
   otherOrganisations = [],
   vapidPublicKey = null,
+  announcementSms = true,
   iceContact = null,
   feedbackHref = null,
   feedbackInApp = true,
@@ -341,7 +347,9 @@ export default function AccountForm({
               aria-label={t('account.smsUpdatesLabel')}
             />
           </div>
-          {vapidPublicKey && <PushToggle vapidPublicKey={vapidPublicKey} />}
+          {vapidPublicKey && (
+            <PushToggle vapidPublicKey={vapidPublicKey} announcementSms={announcementSms} />
+          )}
         </AppCard>
 
         {/* Language. Saves on click through its own endpoint rather than
