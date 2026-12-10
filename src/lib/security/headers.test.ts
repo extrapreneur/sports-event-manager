@@ -102,6 +102,17 @@ describe('buildCsp', () => {
   })
 })
 
+describe('buildStaticCsp', () => {
+  it("adds 'unsafe-eval' only in dev", () => {
+    expect(directive(buildStaticCsp(PROD), 'script-src')).not.toContain("'unsafe-eval'")
+    expect(directive(buildStaticCsp({ ...PROD, isDev: true }), 'script-src')).toEqual([
+      "'self'",
+      "'unsafe-inline'",
+      "'unsafe-eval'",
+    ])
+  })
+})
+
 describe('buildSecurityHeaders', () => {
   const keys = (h: { key: string }[]) => h.map((x) => x.key)
 

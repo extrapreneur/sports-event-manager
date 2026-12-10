@@ -3,7 +3,8 @@
  *
  * Two consumers. next.config.ts imports buildSecurityHeaders for the static
  * headers, so this module must stay dependency-free: no '@/' aliases, no
- * server-only imports. src/proxy.ts calls buildCsp on every request.
+ * server-only imports. src/proxy.ts calls buildCsp on every request that gets
+ * past its early returns.
  * next.config.ts reads the NEXT_PUBLIC_* values at `next build` (from the
  * Dockerfile's build args); the proxy bundle gets them inlined at build.
  *
@@ -21,9 +22,12 @@
  * script-src 'self' 'unsafe-inline') as the enforced Content-Security-Policy.
  * Browsers enforce one policy and report on the other independently, so
  * script origins, connect-src, img-src, form-action, base-uri and object-src
- * stay enforced throughout. The change that flips enforceCsp MUST remove the
- * static policy (or keep it only for paths the proxy matcher excludes), or
- * the two enforced policies intersect and 'unsafe-inline' no longer helps.
+ * stay enforced throughout. The change that flips enforceCsp keeps
+ * buildStaticCsp in next.config.ts and only flips enforceCsp. The proxy's
+ * early returns, sw.js, the manifest and static files never reach the nonce
+ * code, so the static policy stays their only CSP. On proxied responses the
+ * proxy's Content-Security-Policy replaces the config one (same header name,
+ * proxy value wins), so the nonce policy is the one a page gets.
  *
  * The nonce only works while every page renders dynamically. A statically
  * rendered page gets no nonce on its scripts, and 'strict-dynamic' blocks
@@ -151,8 +155,9 @@ export function buildStaticCsp(input: SecurityHeaderInput): string {
 
 export function buildSecurityHeaders(input: SecurityHeaderInput): Header[] {
   const headers: Header[] = [
-    // Enforced while the nonce policy is Report-Only; see the module comment
-    // for what the change that flips enforceCsp must do to this line.
+    // Enforced while the nonce policy is Report-Only. Stays after the flip too,
+    // as the policy for responses the proxy does not touch; see the module
+    // comment.
     { key: 'Content-Security-Policy', value: buildStaticCsp(input) },
     // Browsers ignore frame-ancestors in a Report-Only policy, so this is
     // what stops clickjacking whenever the CSP is not enforced. Also covers
