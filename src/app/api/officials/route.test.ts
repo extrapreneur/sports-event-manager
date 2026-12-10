@@ -707,7 +707,9 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
       )
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -731,7 +733,9 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
       )
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -750,7 +754,9 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
       )
 
       await POST(
@@ -785,8 +791,8 @@ describe('POST /api/officials', () => {
     })
   })
 
-  // N24: the monthly SMS spend cap.
-  describe('N24 monthly spend cap', () => {
+  // N24/N88: the yearly SMS allowance.
+  describe('N24/N88 SMS allowance', () => {
     function withUsage(rows: Record<string, unknown>[]) {
       // mockService() installs a service client whose sms_usage query returns
       // no rows. These cases need it to return spend so the cap bites — but
@@ -810,7 +816,7 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'standard' } })
+        chain({ data: { name: 'Viadal 2026', tier: 'standard', sms_period_start: '2026-01-01' } })
       )
       withUsage([{ segments: 200, status: 'sent' }])
 
@@ -831,7 +837,7 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'standard' } })
+        chain({ data: { name: 'Viadal 2026', tier: 'standard', sms_period_start: '2026-01-01' } })
       )
       withUsage([{ segments: 200, status: 'sent' }])
 
@@ -846,7 +852,9 @@ describe('POST /api/officials', () => {
       asAdmin()
       mockService(
         chain({ data: { id: 'off-1', invite_token: 'tok-abc' }, error: null }),
-        chain({ data: { name: 'Viadal 2026', tier: 'professional' } })
+        chain({
+          data: { name: 'Viadal 2026', tier: 'professional', sms_period_start: '2026-01-01' },
+        })
       )
       withUsage([{ segments: 1, status: 'sent' }])
 

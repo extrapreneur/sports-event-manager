@@ -1,18 +1,18 @@
-import { formatMoney } from '@/lib/i18n/date-locale'
+import { formatCount, formatDay, formatMoney } from '@/lib/i18n/date-locale'
 import type { SmsCapStatus } from '@/lib/sms/cap'
 
 /**
- * One tenant's SMS spend this month, on the system-admin tenant page (N24).
+ * One tenant's SMS this subscription year, on the system-admin tenant page
+ * (N24, N88).
  *
  * Sits directly below the feature tier, because the tier is what sets the
- * cap: a system admin who has just moved a tenant between tiers sees what
- * that did to its allowance without going anywhere else.
+ * allowance: a system admin who has just moved a tenant between tiers sees
+ * what that did to it without going anywhere else.
  *
  * Fuller than the tenant-list column, which has to stay scannable across
- * rows. Here there is room for the segment count, which is the figure that
- * actually explains the spend — kronor are derived from it, and an operator
- * reconciling against a Twilio invoice needs the segments rather than the
- * conversion.
+ * rows. Here there is room for the period the count covers, and for the
+ * estimated cost: since N88 no money is shown to the tenant admin, but the
+ * operator reconciling against a Twilio invoice still needs it.
  *
  * A server component: nothing here is interactive, and the figures come from
  * the page's own read.
@@ -22,22 +22,26 @@ interface Props {
   usage: SmsCapStatus | null
   language: string
   title: string
-  spentLabel: string
-  capLabel: string
-  segmentsLabel: string
+  usedLabel: string
+  allowanceLabel: string
+  periodLabel: string
+  costLabel: string
   statusLabel: string
   blockedHint: string
   unavailableHint: string
   estimateHint?: string
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
 export function TenantSmsSection({
   usage,
   language,
   title,
-  spentLabel,
-  capLabel,
-  segmentsLabel,
+  usedLabel,
+  allowanceLabel,
+  periodLabel,
+  costLabel,
   statusLabel,
   blockedHint,
   unavailableHint,
@@ -54,7 +58,7 @@ export function TenantSmsSection({
       ) : (
         <>
           <dl className="space-y-2">
-            <Row label={spentLabel}>
+            <Row label={usedLabel}>
               <span
                 className={
                   usage.exceeded
@@ -64,17 +68,23 @@ export function TenantSmsSection({
                       : 'text-ink'
                 }
               >
-                {formatMoney(usage.spentAmount, language)}
+                {formatCount(usage.used, language)}
               </span>
             </Row>
-            <Row label={capLabel}>
-              <span className="text-ink">{formatMoney(usage.capAmount, language)}</span>
+            <Row label={allowanceLabel}>
+              <span className="text-ink">{formatCount(usage.allowance, language)}</span>
             </Row>
-            {/* The billable unit. Kronor are derived from this, so anyone
-                checking a figure against Twilio needs it rather than the
-                conversion. */}
-            <Row label={segmentsLabel}>
-              <span className="text-ink">{usage.segments}</span>
+            {/* The last day of the period, not the exclusive end the reader
+                returns: "9 Dec 2026 – 8 Dec 2027" is a year, "– 9 Dec 2027"
+                reads as a year and a day. */}
+            <Row label={periodLabel}>
+              <span className="text-ink">
+                {formatDay(usage.period.start, language)} –{' '}
+                {formatDay(new Date(Date.parse(usage.period.end) - DAY_MS).toISOString(), language)}
+              </span>
+            </Row>
+            <Row label={costLabel}>
+              <span className="text-ink">{formatMoney(usage.estimatedCost, language)}</span>
             </Row>
           </dl>
 

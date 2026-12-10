@@ -70,7 +70,12 @@ function serviceWith(builders: {
     // sent nothing", so existing cases are unaffected by the cap; a test that
     // wants the cap to bite passes its own rows.
     if (table === 'tenants') {
-      return chain({ data: builders.tenants ?? [{ id: 't1', tier: 'professional' }], error: null })
+      return chain({
+        data: builders.tenants ?? [
+          { id: 't1', tier: 'professional', sms_period_start: '2026-01-01' },
+        ],
+        error: null,
+      })
     }
     if (table === 'sms_usage') {
       const usage = builders.smsUsage
@@ -596,10 +601,10 @@ describe('POST /api/cron/sms-worker', () => {
     })
   })
 
-  // N24: the monthly SMS spend cap. The worker is the one send path where a
+  // N24/N88: the yearly SMS allowance. The worker is the one send path where a
   // capped tenant's messages are already queued, so "stopped" has to mean
   // "held", not "dropped".
-  describe('N24 monthly spend cap', () => {
+  describe('N24/N88 SMS allowance', () => {
     it("holds a capped tenant's rows back to pending instead of sending them", async () => {
       const rpc = vi.fn().mockResolvedValue({ data: [queueRow()], error: null })
       const queueUpdateBuilder = chain({ error: null })
@@ -609,7 +614,7 @@ describe('POST /api/cron/sms-worker', () => {
           rpc,
           announcements: [chain({ data: [{ id: 'ann-1', body: 'Hej!' }], error: null })],
           smsQueue: [queueUpdateBuilder, chain({ count: 0, error: null })],
-          tenants: [{ id: 't1', tier: 'standard' }],
+          tenants: [{ id: 't1', tier: 'standard', sms_period_start: '2026-01-01' }],
           // 200 segments at the fallback rate is far past standard's 100 SEK.
           smsUsage: [{ segments: 200, status: 'sent' }],
         }) as never
@@ -632,7 +637,7 @@ describe('POST /api/cron/sms-worker', () => {
           rpc,
           announcements: [chain({ data: [{ id: 'ann-1', body: 'Hej!' }], error: null })],
           smsQueue: [queueUpdateBuilder, chain({ count: 0, error: null })],
-          tenants: [{ id: 't1', tier: 'standard' }],
+          tenants: [{ id: 't1', tier: 'standard', sms_period_start: '2026-01-01' }],
           smsUsage: [{ segments: 200, status: 'sent' }],
         }) as never
       )
@@ -662,8 +667,8 @@ describe('POST /api/cron/sms-worker', () => {
           announcements: [chain({ data: [{ id: 'ann-1', body: 'Hej!' }], error: null })],
           smsQueue: [chain({ error: null }), chain({ count: 1, error: null })],
           tenants: [
-            { id: 't1', tier: 'standard' },
-            { id: 't2', tier: 'professional' },
+            { id: 't1', tier: 'standard', sms_period_start: '2026-01-01' },
+            { id: 't2', tier: 'professional', sms_period_start: '2026-01-01' },
           ],
           // One usage stub answers both tenants' queries, so both read as
           // heavily used: only standard's 100 SEK cap is actually crossed.
@@ -685,7 +690,7 @@ describe('POST /api/cron/sms-worker', () => {
           rpc,
           announcements: [chain({ data: [{ id: 'ann-1', body: 'Hej!' }], error: null })],
           smsQueue: [chain({ error: null }), chain({ count: 1, error: null })],
-          tenants: [{ id: 't1', tier: 'standard' }],
+          tenants: [{ id: 't1', tier: 'standard', sms_period_start: '2026-01-01' }],
           smsUsage: { error: { message: 'usage table unreadable' } },
         }) as never
       )
@@ -715,8 +720,13 @@ describe('POST /api/cron/sms-worker', () => {
           announcements: [chain({ data: [{ id: 'ann-1', body: 'Hej!' }], error: null })],
           smsQueue: [chain({ error: null }), chain({ count: 1, error: null })],
           tenants: [
-            { id: 't1', tier: 'professional', sms_sender_id: 'Viadal' },
-            { id: 't2', tier: 'premium', sms_sender_id: 'Micke' },
+            {
+              id: 't1',
+              tier: 'professional',
+              sms_period_start: '2026-01-01',
+              sms_sender_id: 'Viadal',
+            },
+            { id: 't2', tier: 'premium', sms_period_start: '2026-01-01', sms_sender_id: 'Micke' },
           ],
         }) as never
       )

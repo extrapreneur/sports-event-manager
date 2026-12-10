@@ -5,20 +5,21 @@ import { logger } from '@/lib/logger'
 import { logQueryError } from '@/lib/db/query-error'
 import { toTwilioE164 } from '@/lib/phone'
 import { readAllTenantSmsUsage } from './cap'
-import { SMS_COST_CURRENCY, startOfMonthUtc } from './cost'
+import { currentSmsPeriod } from './period'
 import { parseSegments } from './usage'
 
 /**
- * The 90% warning before a tenant hits its monthly SMS cap (N32).
+ * The 90% warning before a tenant uses up its SMS allowance (N32).
  *
- * N24 stops a tenant's SMS at 100% of its tier's cap and shows the spend in
- * EVT-01 and SYS-01/02, but texted nobody. Peter's rules (2026-10-29):
+ * N24 stops a tenant's SMS at 100% of its tier's allowance and shows the usage
+ * in EVT-01 and SYS-01/02, but texted nobody. Peter's rules (2026-10-29),
+ * with N88's change from a monthly SEK cap to a yearly number of SMS:
  *
- *   1. at 90% of the tenant's monthly cap,
+ *   1. at 90% of the tenant's allowance,
  *   2. to every tenant admin of that tenant AND every system admin,
- *   3. once per tenant and calendar month,
+ *   3. once per tenant and SMS period (calendar month until N88),
  *   4. never stopped by the cap,
- *   5. never counted toward the tenant's SMS cost,
+ *   5. never counted toward the tenant's SMS allowance,
  *   6. regardless of sms_opt_out,
  *   7. on every tier that has a cap,
  *   8. in English, like the other system SMS.
@@ -30,11 +31,11 @@ import { parseSegments } from './usage'
  * invites, resends, availability confirmations and GDPR warnings all count,
  * not only the announcements the worker itself sends — and a new sender added
  * later is covered without anyone remembering this. The cost is up to a
- * minute's delay, which does not matter for a warning about a monthly total.
+ * minute's delay, which does not matter for a warning about a yearly total.
  * A separate cron job would have meant a new pg_cron schedule and Vault
  * secret on both environments for the same result.
  *
- * Cheap on a quiet tick: tenants already warned this month are filtered out
+ * Cheap on a quiet tick: tenants already warned this period are filtered out
  * before any usage is read, so once every tenant near its cap has been
  * warned, the tick is two small reads.
  *
@@ -46,15 +47,17 @@ import { parseSegments } from './usage'
  *      Twilio invoice.
  *   6. Recipients come from user_roles and auth.users, never from officials,
  *      so sms_opt_out is never read.
- *   3. sms_cap_warnings has (tenant_id, month) as primary key. The row is
- *      inserted BEFORE sending, and only the insert that succeeds sends —
- *      two overlapping ticks cannot both text the admins.
+ *   3. sms_cap_warnings has (tenant_id, month) as primary key, and `month`
+ *      now holds the tenant's period start (see migration
+ *      20261209142928). The row is inserted BEFORE sending, and only the
+ *      insert that succeeds sends — two overlapping ticks cannot both text
+ *      the admins.
  *
  * Sent from the platform number, not the tenant's N13 sender name: system
  * admins receive this for every tenant, and the body names the tenant.
  */
 
-/** The share of the monthly cap at which admins are warned. */
+/** The share of the allowance at which admins are warned. */
 export const CAP_WARNING_THRESHOLD = 0.9
 
 const OP = 'POST /api/cron/sms-worker (cap warning)'
@@ -65,31 +68,35 @@ const RECIPIENT_CEILING = 100
 
 type TwilioClient = ReturnType<typeof twilio>
 
-export function isAtWarningThreshold(spentAmount: number, capAmount: number): boolean {
-  // A cap of zero or less is no cap (rule 7) — and would otherwise make every
-  // tenant "over 90%" of nothing on every tick.
-  return capAmount > 0 && spentAmount >= capAmount * CAP_WARNING_THRESHOLD
+export function isAtWarningThreshold(used: number, allowance: number): boolean {
+  // An allowance of zero or less is no allowance (rule 7) — and would
+  // otherwise make every tenant "over 90%" of nothing on every tick.
+  return allowance > 0 && used >= allowance * CAP_WARNING_THRESHOLD
 }
 
 /**
  * The warning text. ASCII only, so it stays GSM-7 (160 characters per
  * segment) — an en dash or curly quote would force UCS-2 and halve that; see
- * cost.ts. Amounts are whole kronor: öre in an SMS is noise.
+ * cost.ts. The date is the first day of the next period, when sending
+ * resumes.
  */
 export function capWarningBody({
   tenantName,
-  spentAmount,
-  capAmount,
+  used,
+  allowance,
+  periodEnd,
 }: {
   tenantName: string
-  spentAmount: number
-  capAmount: number
+  used: number
+  allowance: number
+  /** SmsPeriod.end, an ISO instant. */
+  periodEnd: string
 }): string {
-  const percent = Math.floor((spentAmount / capAmount) * 100)
+  const percent = Math.floor((used / allowance) * 100)
   return (
-    `Sports Event Manager: ${tenantName} has used ${percent}% of its monthly SMS limit ` +
-    `(${Math.round(spentAmount)} of ${capAmount} ${SMS_COST_CURRENCY}). ` +
-    `At 100%, announcements and invites stop until next month.`
+    `Sports Event Manager: ${tenantName} has used ${percent}% of its yearly SMS allowance ` +
+    `(${used} of ${allowance} SMS). ` +
+    `At 100%, announcements and invites stop until ${periodEnd.slice(0, 10)}.`
   )
 }
 
@@ -102,8 +109,8 @@ interface SendArgs {
 }
 
 /**
- * Warns every tenant at or past 90% of its cap that has not been warned this
- * month. Never throws: it runs inside the SMS worker, and a warning that
+ * Warns every tenant at or past 90% of its allowance that has not been warned
+ * this period. Never throws: it runs inside the SMS worker, and a warning that
  * cannot go out must not turn the tick that sends announcements into a 500.
  *
  * Returns how many tenants were warned, for the worker's response.
@@ -118,12 +125,35 @@ export async function sendSmsCapWarnings(args: SendArgs): Promise<number> {
 }
 
 async function sendWarnings({ service, client, fromNumber, now }: SendArgs): Promise<number> {
-  const month = startOfMonthUtc(now).slice(0, 10)
+  const { data: tenantRows, error: tenantsError } = await service
+    .from('tenants')
+    .select('id, name, tier, sms_period_start')
+
+  if (tenantsError) {
+    logQueryError(tenantsError, {
+      op: OP,
+      table: 'tenants',
+      kind: 'select',
+      extra: { consequence: 'cap_warnings_skipped_this_tick' },
+    })
+    return 0
+  }
+
+  const tenants = tenantRows ?? []
+  if (tenants.length === 0) return 0
+
+  // Each tenant's period starts on its own date (N88), so "already warned"
+  // means a row whose `month` is THIS tenant's period start. One read from
+  // the earliest of them covers every tenant.
+  const periodStartDate = new Map(
+    tenants.map((t) => [t.id, currentSmsPeriod(t.sms_period_start, now).start.slice(0, 10)])
+  )
+  const earliest = [...periodStartDate.values()].sort()[0]
 
   const { data: warnedRows, error: warnedError } = await service
     .from('sms_cap_warnings')
-    .select('tenant_id')
-    .eq('month', month)
+    .select('tenant_id, month')
+    .gte('month', earliest)
 
   // Stop rather than guess. The primary key would still prevent a second
   // warning, but reading every tenant's usage to then fail on the insert is
@@ -138,29 +168,19 @@ async function sendWarnings({ service, client, fromNumber, now }: SendArgs): Pro
     return 0
   }
 
-  const warned = new Set((warnedRows ?? []).map((row) => row.tenant_id))
+  const warned = new Set(
+    (warnedRows ?? [])
+      .filter((row) => periodStartDate.get(row.tenant_id) === row.month)
+      .map((row) => row.tenant_id)
+  )
 
-  const { data: tenantRows, error: tenantsError } = await service
-    .from('tenants')
-    .select('id, name, tier')
-
-  if (tenantsError) {
-    logQueryError(tenantsError, {
-      op: OP,
-      table: 'tenants',
-      kind: 'select',
-      extra: { consequence: 'cap_warnings_skipped_this_tick' },
-    })
-    return 0
-  }
-
-  const candidates = (tenantRows ?? []).filter((tenant) => !warned.has(tenant.id))
+  const candidates = tenants.filter((tenant) => !warned.has(tenant.id))
   if (candidates.length === 0) return 0
 
-  const usage = await readAllTenantSmsUsage({ service, tenants: candidates, op: OP })
+  const usage = await readAllTenantSmsUsage({ service, tenants: candidates, op: OP, now })
   if (!usage) return 0
 
-  const due = usage.filter((tenant) => isAtWarningThreshold(tenant.spentAmount, tenant.capAmount))
+  const due = usage.filter((tenant) => isAtWarningThreshold(tenant.used, tenant.allowance))
 
   let warnedCount = 0
 
@@ -168,6 +188,7 @@ async function sendWarnings({ service, client, fromNumber, now }: SendArgs): Pro
   // same minute, and one at a time keeps the auth lookups and Twilio calls
   // from bunching up.
   for (const tenant of due) {
+    const month = periodStartDate.get(tenant.tenantId)!
     if (await warnTenant({ service, client, fromNumber, month, tenant })) warnedCount += 1
   }
 
@@ -178,8 +199,15 @@ interface WarnTenantArgs {
   service: SupabaseClient<Database>
   client: TwilioClient
   fromNumber: string
+  /** The tenant's period start as a date — the sms_cap_warnings key. */
   month: string
-  tenant: { tenantId: string; tenantName: string; spentAmount: number; capAmount: number }
+  tenant: {
+    tenantId: string
+    tenantName: string
+    used: number
+    allowance: number
+    period: { end: string }
+  }
 }
 
 async function warnTenant({
@@ -213,7 +241,12 @@ async function warnTenant({
 
   const phones = await readRecipientPhones(service, tenantId)
 
-  const body = capWarningBody(tenant)
+  const body = capWarningBody({
+    tenantName: tenant.tenantName,
+    used: tenant.used,
+    allowance: tenant.allowance,
+    periodEnd: tenant.period.end,
+  })
   let sent = 0
   let failed = 0
   let segments = 0
@@ -239,7 +272,7 @@ async function warnTenant({
   }
 
   // Every send failed — most likely Twilio is down. Release the claim so the
-  // next tick tries again, rather than the month passing with nobody told.
+  // next tick tries again, rather than the period passing with nobody told.
   // Not when there was nobody to send to: retrying that every minute would
   // change nothing, and the error below already says so.
   if (phones.length > 0 && sent === 0) {
@@ -255,7 +288,7 @@ async function warnTenant({
         table: 'sms_cap_warnings',
         kind: 'delete',
         tenantId,
-        extra: { consequence: 'cap_warning_lost_for_this_month' },
+        extra: { consequence: 'cap_warning_lost_for_this_period' },
       })
     }
     return false
@@ -284,8 +317,8 @@ async function warnTenant({
   }
 
   logger.info(
-    `SMS cap warning sent (N32): tenant=${tenantId} spent=${tenant.spentAmount} ` +
-      `cap=${tenant.capAmount} sent=${sent} failed=${failed}`
+    `SMS cap warning sent (N32): tenant=${tenantId} used=${tenant.used} ` +
+      `allowance=${tenant.allowance} sent=${sent} failed=${failed}`
   )
 
   return sent > 0

@@ -124,6 +124,7 @@ function renderPanel(overrides: Partial<Parameters<typeof CommunicationPanel>[0]
     eventId: 'event-1',
     page: 1,
     participantChannel: 'open' as const,
+    sendsSms: true,
     announcements: {
       participants: [announcement('participants', 0)],
       officials: [announcement('officials', 0)],
@@ -300,6 +301,7 @@ describe('CommunicationPanel', () => {
         tenantId={TENANT_ID}
         eventId="event-1"
         participantChannel="open"
+        sendsSms
         page={2}
         announcements={{ participants: [announcement('participants', 5)], officials: [] }}
         hasMore={{ participants: false, officials: false }}
@@ -326,6 +328,7 @@ describe('CommunicationPanel', () => {
         tenantId={TENANT_ID}
         eventId="event-1"
         participantChannel="open"
+        sendsSms
         page={1}
         announcements={{ participants: [fromServer], officials: [] }}
         hasMore={{ participants: false, officials: false }}
@@ -336,6 +339,22 @@ describe('CommunicationPanel', () => {
   })
 
   // N44 (PB7, PB9): the participant channel only while the event is open.
+  // N88 (P6): the note under the composer must not promise an SMS that
+  // Standard never sends.
+  it('says recipients get an SMS on a tier that sends them', () => {
+    renderPanel()
+
+    expect(screen.getByText('communication.smsNote')).toBeDefined()
+    expect(screen.queryByText('communication.noSmsNote')).toBeNull()
+  })
+
+  it('says announcements stay in the app on Standard', () => {
+    renderPanel({ sendsSms: false })
+
+    expect(screen.getByText('communication.noSmsNote')).toBeDefined()
+    expect(screen.queryByText('communication.smsNote')).toBeNull()
+  })
+
   describe('participant channel closed', () => {
     it('opens on officials with the participant pill disabled while unpublished', () => {
       renderPanel({ participantChannel: 'unpublished' })

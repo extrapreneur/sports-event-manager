@@ -109,4 +109,34 @@ describe('PushToggle', () => {
     expect(push.disablePush).toHaveBeenCalled()
     expect(await screen.findByText('account.pushHintOff')).toBeTruthy()
   })
+
+  // N88 (P6): Standard sends no announcement SMS, so no hint may promise it.
+  describe('on a tier without announcement SMS', () => {
+    it('offers push as the way to get announcements on the device', async () => {
+      push.getPushSupport.mockReturnValue('supported')
+
+      render(<PushToggle vapidPublicKey="BAAA" announcementSms={false} />)
+
+      expect(await screen.findByText('account.pushHintOffNoSms')).toBeTruthy()
+      expect(screen.queryByText('account.pushHintOff')).toBeNull()
+    })
+
+    it('does not say SMS still arrives once push is on', async () => {
+      push.getPushSupport.mockReturnValue('supported')
+      push.enablePush.mockResolvedValue('enabled')
+
+      render(<PushToggle vapidPublicKey="BAAA" announcementSms={false} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'account.pushLabel' }))
+
+      expect(await screen.findByText('account.pushHintOnNoSms')).toBeTruthy()
+    })
+
+    it('points to the app where push is unsupported', async () => {
+      push.getPushSupport.mockReturnValue('unsupported')
+
+      render(<PushToggle vapidPublicKey="BAAA" announcementSms={false} />)
+
+      expect(await screen.findByText('account.pushHintUnsupportedNoSms')).toBeTruthy()
+    })
+  })
 })

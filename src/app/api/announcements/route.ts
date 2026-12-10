@@ -9,6 +9,7 @@ import { logQueryError } from '@/lib/db/query-error'
 import { resolveRequestEventId } from '@/lib/events/request-event'
 import { sendAnnouncementPush } from '@/lib/push/send'
 import { isParticipantSideOpen } from '@/lib/events/participant-side'
+import { hasFeature } from '@/lib/tiers/features'
 
 const publishSchema = z.object({
   tenantId: z.guid(),
@@ -46,6 +47,36 @@ export async function POST(request: NextRequest) {
   if (!eventId) {
     return NextResponse.json({ error: 'Unknown or ambiguous event' }, { status: 400 })
   }
+
+  // N88 (P6): Standard includes SMS for official invitations only. Its
+  // announcements are still published — officials read them in the app and
+  // get them as push — but nothing is queued for SMS, so none counts against
+  // the allowance either. Read here rather than in the worker so a Standard
+  // announcement never reaches sms_queue at all.
+  //
+  // An unreadable tier fails the publish (500) rather than guessing: guessing
+  // "no SMS" silently drops a Premium tenant's texts, and guessing "SMS"
+  // bills a Standard tenant for what its tier excludes.
+  const { data: tenantRow, error: tenantError } = await supabase
+    .from('tenants')
+    .select('tier')
+    .eq('id', tenantId)
+    .maybeSingle()
+
+  if (tenantError || !tenantRow) {
+    if (tenantError) {
+      logQueryError(tenantError, {
+        op: 'POST /api/announcements',
+        table: 'tenants',
+        kind: 'select',
+        tenantId,
+        extra: { usage: 'announcement_sms_tier' },
+      })
+    }
+    return NextResponse.json({ error: 'Failed to read the tenant' }, { status: 500 })
+  }
+
+  const sendsSms = hasFeature(tenantRow.tier, 'announcementSms')
 
   // N44 (PB7, PB9): the participant channel is open only while the event's
   // participant side is — published, on Premium or up (N36). COMM-01 greys
@@ -179,7 +210,8 @@ export async function POST(request: NextRequest) {
   // go out. Rolling it back would need a transaction the rest of this
   // handler does not have.
   let queueError: { message: string } | null = null
-  if (recipients && recipients.length > 0) {
+  const queued = sendsSms ? (recipients?.length ?? 0) : 0
+  if (sendsSms && recipients && recipients.length > 0) {
     // The `.not('phone', 'is', null)` filter above already excludes rows
     // without a number, but that is a runtime guarantee PostgREST makes and
     // the generated type still says `string | null` (participants.phone is
@@ -223,6 +255,8 @@ export async function POST(request: NextRequest) {
       channel,
       recipientCount: recipients?.length ?? 0,
       queued: !queueError,
+      // N88: false on Standard, where announcements are not sent as SMS.
+      sms: sendsSms,
     },
   })
 
@@ -231,7 +265,7 @@ export async function POST(request: NextRequest) {
   }
 
   // N31: push to the devices of this event's officials, in addition to the
-  // SMS queued above. Only once the queue write succeeded: on a 500 the admin
+  // SMS queued above (on Standard, instead of it — N88). Only once the queue write succeeded: on a 500 the admin
   // retries, which publishes a second announcement, and that one pushes.
   // after() sends it once the response has gone, so the publish never waits
   // on a push service; sendAnnouncementPush never throws.
@@ -239,8 +273,5 @@ export async function POST(request: NextRequest) {
     after(() => sendAnnouncementPush({ tenantId, eventId, body }))
   }
 
-  return NextResponse.json(
-    { announcementId: announcement.id, queued: recipients?.length ?? 0 },
-    { status: 202 }
-  )
+  return NextResponse.json({ announcementId: announcement.id, queued }, { status: 202 })
 }
