@@ -3,8 +3,8 @@
 // "white panel on the gray admin background" look but can't use AppCard
 // itself — e.g. a scrollable grid container that needs its own overflow and
 // height rules on the same element.
-// Values come from docs/design_handoff_admin_dashboard/README.md: a 16px
-// radius, an #E3E6EB hairline border, and a very light shadow (0 1px 2px at 3%
-// rather than HeroUI's heavier shadow-medium) — the cards are meant to sit
-// quietly on the page rather than lift off it.
-export const CARD_SURFACE = 'border border-edge rounded-card bg-white shadow-card'
+// The 16px radius comes from docs/design_handoff_admin_dashboard/README.md.
+// The ring and drop shadow live in `.card-surface` in globals.css, because
+// they are built from the tenant colour with color-mix() and need a fallback
+// for pages without a tenant theme — more than a utility class can express.
+export const CARD_SURFACE = 'card-surface rounded-card bg-white'

@@ -231,3 +231,15 @@ export function workAreaDotColor(color: WorkAreaColor): string {
 export function workAreaBorderColor(color: WorkAreaColor): string {
   return color.bg
 }
+
+/**
+ * A light tint of a work area's colour, for surfaces that should read as
+ * belonging to the area without carrying its full pastel — the assigned-person
+ * cells under a work area's summary row in SCHED-01. 40% against white keeps
+ * the hue recognisable next to the full-strength summary cell, and the
+ * palette's `fg` only gains contrast against it (the 4.5:1 ratios above are
+ * measured against the full `bg`).
+ */
+export function workAreaTint(color: WorkAreaColor): string {
+  return `color-mix(in srgb, ${color.bg} 40%, white)`
+}

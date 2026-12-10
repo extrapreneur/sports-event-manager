@@ -11,7 +11,7 @@ import { SystemButton } from './system-button'
 import { setTenantActive } from '../actions'
 import { useTranslation } from '@/lib/i18n/client'
 import { CARD_SURFACE } from '@/components/ui/card-styles'
-import { formatMoney } from '@/lib/i18n/date-locale'
+import { formatCount } from '@/lib/i18n/date-locale'
 import type { TenantSmsUsage } from '@/lib/sms/cap'
 
 interface Tenant {
@@ -74,9 +74,9 @@ export function TenantList({ tenants, smsUsage }: Props) {
         ) : (
           <Table
             aria-label={t('systemAdmin.tenants')}
-            // HeroUI's wrapper adds its own shadow-small, which wins over
-            // CARD_SURFACE's lighter shadow-card and reads as a heavier border
-            // than every other card. Same reason AppCard passes shadow="none".
+            // HeroUI's wrapper adds its own shadow-small. `.card-surface`
+            // outranks it anyway, but switching it off keeps the intent
+            // explicit. Same reason AppCard passes shadow="none".
             shadow="none"
             classNames={{
               // Tighter on a phone: at 375px the card's p-4 plus HeroUI's px-3
@@ -198,7 +198,7 @@ export function TenantSmsCell({
 }) {
   // A tenant with no row at all: readAllTenantSmsUsage returns every tenant,
   // so this only happens if the two lists disagree. An em dash rather than
-  // "0 kr", which would assert something this cell does not know.
+  // "0", which would assert something this cell does not know.
   if (!usage) return <span className="text-ink-faint">—</span>
 
   const approaching = !usage.exceeded && usage.fraction >= 0.8
@@ -214,11 +214,11 @@ export function TenantSmsCell({
               : 'text-ink-muted'
         }`}
       >
-        {formatMoney(usage.spentAmount, language)}
+        {formatCount(usage.used, language)}
       </span>
       <span className="text-ink-faint">
         {' '}
-        {ofLabel} {formatMoney(usage.capAmount, language)}
+        {ofLabel} {formatCount(usage.allowance, language)}
       </span>
       {usage.exceeded && (
         <span className="ml-2 rounded px-1.5 py-0.5 text-xs font-semibold text-destructive">

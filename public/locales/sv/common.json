@@ -21,6 +21,8 @@
     "updateTierFailed": "Nivån kunde inte uppdateras",
     "invalidSmsSenderId": "Avsändarnamnet får ha högst 11 tecken: bokstäver A–Z, siffror och mellanslag, minst en bokstav.",
     "updateSmsSenderFailed": "SMS-avsändaren kunde inte uppdateras",
+    "invalidSmsPeriodStart": "Välj ett datum som är i dag eller tidigare.",
+    "updateSmsPeriodStartFailed": "Starten på abonnemangsåret kunde inte uppdateras",
     "saveAssignmentsFailed": "Inplaneringarna kunde inte sparas. Försök igen.",
     "windowShorterThanGranularity": "Tidsfönstret är kortare än schemaintervallet",
     "granularityFixed": "Schemaintervallet är låst till 60 minuter.",

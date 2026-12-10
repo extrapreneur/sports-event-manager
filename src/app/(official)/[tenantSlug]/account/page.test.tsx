@@ -94,12 +94,12 @@ function mockUser(userId: string | null, fromMock: ReturnType<typeof vi.fn> = vi
   vi.mocked(createSupabaseServerClient).mockResolvedValue({ from: fromMock } as never)
 }
 
-function mockResolvedTenant() {
+function mockResolvedTenant(tier = 'professional') {
   vi.mocked(getOfficialTenant).mockResolvedValue({
     id: TENANT_ID,
     slug: 'viadal',
     color_palette: 'default',
-    tier: 'professional',
+    tier,
     is_active: true,
     officialId: null,
   })
@@ -189,6 +189,7 @@ describe('OfficialAccountPage', () => {
       language: 'en',
       avatarUrl: undefined,
       vapidPublicKey: null,
+      announcementSms: true,
       iceContact: null,
       feedbackHref: '/viadal/feedback',
       feedbackInApp: true,
@@ -228,6 +229,20 @@ describe('OfficialAccountPage', () => {
 
     expect(findByType(result, AccountForm)!.props.vapidPublicKey).toBe('BKey')
     vi.unstubAllEnvs()
+  })
+
+  // N88 (P6): the page is per tenant, so the same person sees Standard's
+  // push hints on a Standard club's page and the SMS ones on a Premium one.
+  it('tells the form that a Standard tenant sends no announcement SMS', async () => {
+    mockResolvedTenant('standard')
+    const official = { id: 'off-1', name: 'Anna', phone: '0701234567', sms_opt_out: false }
+    const fromMock = vi.fn()
+    fromMock.mockReturnValueOnce(chain({ data: official })).mockReturnValueOnce(chain({ data: [] }))
+    mockUser('user-1', fromMock)
+
+    const result = await OfficialAccountPage({ params: PARAMS })
+
+    expect(findByType(result, AccountForm)!.props.announcementSms).toBe(false)
   })
 
   it('shows 0 shifts when the count read fails', async () => {

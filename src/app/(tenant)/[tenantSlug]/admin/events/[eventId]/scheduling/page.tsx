@@ -14,6 +14,7 @@ import { getUserLanguage } from '@/lib/i18n/user-language'
 import { EmptyStateCard } from '@/components/ui/empty-state'
 import { Monitor } from 'lucide-react'
 import type { UnavailabilityPeriod } from '@/lib/scheduling/unavailability'
+import { summarizeConflictsByDay, type DayConflictSummary } from '@/lib/scheduling/stage-conflicts'
 import { StageTasksBlock } from './_components/stage-tasks-block'
 import { fetchAssignableOfficials, fetchTaskListItems } from '../tasks/_load-list'
 import { isOverdue } from '@/lib/tasks/time'
@@ -88,6 +89,90 @@ export async function fetchUnavailabilityForDay(
   }
 
   return (data ?? []) as UnavailabilityPeriod[]
+}
+
+// N90: the conflict summary reads a whole stage, which can run past
+// PostgREST's row cap (a three-day stage with ten work areas of four positions
+// is ~1400 assignments). Pages are requested until one comes back EMPTY, and
+// each next page starts after the rows actually received — so the loop is
+// correct whatever max_rows a project is configured with, instead of
+// silently stopping early when the cap is below the page size it asked for.
+const CONFLICT_PAGE_SIZE = 1000
+// A runaway guard, not a real limit: 50 pages is 50 000 assignments in one
+// stage, far beyond any event this serves.
+const CONFLICT_MAX_PAGES = 50
+
+export async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let i = 0; i < CONFLICT_MAX_PAGES; i++) {
+    const { data, error } = await page(rows.length, rows.length + CONFLICT_PAGE_SIZE - 1)
+    if (error) throw error
+    if (!data || data.length === 0) return rows
+    rows.push(...data)
+  }
+  throw new Error(`readAllPages: more than ${CONFLICT_MAX_PAGES} pages`)
+}
+
+// N90: per-day conflict counts for every day of the selected stage, so a
+// conflict on another day shows on whichever day the admin is looking at. Uses
+// the grid's own conflict functions (summarizeConflictsByDay) over rows of the
+// same shape fetchAssignmentsForDay returns, so a day's count matches the
+// banners the admin finds there.
+//
+// Never fatal, like the unavailability overlay: this is a pointer to work on
+// other days, and the page must still schedule the selected day without it.
+// Logged rather than swallowed, per F-REL-10.
+export async function fetchStageConflictSummary(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  {
+    tenantId,
+    eventId,
+    days,
+    stageWorkstations,
+  }: {
+    tenantId: string
+    eventId: string
+    days: string[]
+    stageWorkstations: { id: string; capacity_ceiling: number }[]
+  }
+): Promise<DayConflictSummary[]> {
+  if (days.length === 0) return []
+  const rangeStart = new Date(`${days[0]}T00:00:00.000Z`)
+  const rangeEnd = new Date(`${days[days.length - 1]}T00:00:00.000Z`)
+  rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1)
+
+  try {
+    const [assignments, unavailability] = await Promise.all([
+      readAllPages((from, to) =>
+        supabase
+          .from('assignments')
+          .select('official_id, workstation_id, timeslot_start, timeslot_end')
+          .eq('tenant_id', tenantId)
+          .eq('event_id', eventId)
+          .gte('timeslot_start', rangeStart.toISOString())
+          .lt('timeslot_start', rangeEnd.toISOString())
+          // A total order, so consecutive pages neither skip nor repeat rows.
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      readAllPages((from, to) =>
+        supabase
+          .from('official_unavailability')
+          .select('id, official_id, starts_at, ends_at')
+          .eq('tenant_id', tenantId)
+          .lt('starts_at', rangeEnd.toISOString())
+          .gt('ends_at', rangeStart.toISOString())
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+    ])
+    return summarizeConflictsByDay({ days, assignments, unavailability, stageWorkstations })
+  } catch (error) {
+    logger.error('Scheduling: stage conflict summary failed', error, { tenantId, eventId })
+    return []
+  }
 }
 
 export default async function SchedulingPage({ params, searchParams }: Props) {
@@ -172,24 +257,39 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
         ? today
         : selectedStageDays[0]
 
+  // Only the selected stage's work areas: a work area belongs to a stage
+  // (migration 0039), and listing another stage's areas as "unstaffed" would
+  // invent coverage gaps that do not exist.
+  const stageWorkstations = (workstations ?? []).filter(
+    (ws) => !selectedStage || ws.stage_id === selectedStage.id
+  )
+
   // N72: the selected stage's tasks, for the block below the grid. Read with
   // the day's assignments rather than after them; the stage is what scopes it.
-  const [[assignments, unavailability], stageTasks, taskOfficials] = await Promise.all([
-    selectedDay
-      ? Promise.all([
-          fetchAssignmentsForDay(supabase, tenant.id, event.id, selectedDay),
-          fetchUnavailabilityForDay(supabase, tenant.id, selectedDay),
-        ])
-      : Promise.resolve([[], []] as [
-          Awaited<ReturnType<typeof fetchAssignmentsForDay>>,
-          UnavailabilityPeriod[],
-        ]),
-    selectedStage
-      ? fetchTaskListItems(supabase, tenant.id, event.id, selectedStage.id)
-      : Promise.resolve([]),
-    // For the task dialog's assignee picker.
-    fetchAssignableOfficials(supabase, tenant.id, event.id),
-  ])
+  const [[assignments, unavailability], stageTasks, taskOfficials, stageConflicts] =
+    await Promise.all([
+      selectedDay
+        ? Promise.all([
+            fetchAssignmentsForDay(supabase, tenant.id, event.id, selectedDay),
+            fetchUnavailabilityForDay(supabase, tenant.id, selectedDay),
+          ])
+        : Promise.resolve([[], []] as [
+            Awaited<ReturnType<typeof fetchAssignmentsForDay>>,
+            UnavailabilityPeriod[],
+          ]),
+      selectedStage
+        ? fetchTaskListItems(supabase, tenant.id, event.id, selectedStage.id)
+        : Promise.resolve([]),
+      // For the task dialog's assignee picker.
+      fetchAssignableOfficials(supabase, tenant.id, event.id),
+      // N90: conflicts on the stage's other days.
+      fetchStageConflictSummary(supabase, {
+        tenantId: tenant.id,
+        eventId: event.id,
+        days: selectedStageDays,
+        stageWorkstations,
+      }),
+    ])
 
   // N18: the phone-shaped read-only view, rendered alongside the grid and
   // swapped by a CSS breakpoint rather than by sniffing the device — one
@@ -200,13 +300,6 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
   // behind this feature, so unlike the colour theme it needs no second gate
   // on a server action.
   const showMobileView = hasFeature(tenant.tier, 'mobileSchedule')
-
-  // Only the selected stage's work areas: a work area belongs to a stage
-  // (migration 0039), and listing another stage's areas as "unstaffed" would
-  // invent coverage gaps that do not exist.
-  const stageWorkstations = (workstations ?? []).filter(
-    (ws) => !selectedStage || ws.stage_id === selectedStage.id
-  )
 
   const coverage =
     showMobileView && selectedDay
@@ -269,6 +362,9 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
           unavailability={unavailability}
           initialSelectedDay={selectedDay ?? ''}
           initialSelectedStageId={selectedStage?.id ?? ''}
+          // The selected day's banners are computed live in the grid; this is
+          // only the other days, which cannot change without a navigation.
+          otherDayConflicts={stageConflicts.filter((d) => d.day !== selectedDay)}
           taskCount={stageTasks.length}
           overdueTaskCount={stageTasks.filter((task) => isOverdue(task)).length}
         />

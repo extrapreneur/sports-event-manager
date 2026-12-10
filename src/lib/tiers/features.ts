@@ -32,6 +32,12 @@ export const TIER_FEATURES = {
   // "Premium and Professional. No participants in Standard" — which the
   // cumulative rule expresses exactly.
   participants: 'premium',
+  // N88 (P6): announcements sent as SMS. Standard includes SMS only for
+  // official invitations; its officials still get every announcement in the
+  // app (ANN-01) and as push, just not as SMS. Checked where an announcement
+  // is enqueued (POST /api/announcements), so a Standard announcement never
+  // reaches sms_queue and never counts against the allowance.
+  announcementSms: 'premium',
   // N36: publishing an event, which opens its participant side (claim list
   // and participant pages). Standard events stay Draft. The SQL half of this
   // gate is in publish_event (migration 20261106123522), which spells out the
@@ -69,38 +75,42 @@ export function maxTenantAdmins(tier: string): number {
   return MAX_TENANT_ADMINS[tier]
 }
 
-// N24: the monthly SMS spending cap per tenant, by tier, in the currency
-// SMS_COST_CURRENCY names (SEK today).
+// N88: the number of SMS a tenant may send per subscription year, by tier.
+// Replaces N24's monthly cap in SEK (Peter 2026-12-09, P7): customers think in
+// messages, not kronor, and the price page shows a number per tier.
 //
-// ONE cap, per calendar month, per tenant. An earlier version of the
-// requirement (carried from N11 and the gap list) also specified a per-EVENT
-// cap; Peter removed it on 2026-10-20 — "it's one cap: cost for SMS per month
-// for one tenant. then SMS stop." With one event per tenant the two are the
-// same number today; they diverge if a tenant ever runs several events at
-// once (N23), and that is the moment to revisit this.
+// The unit is the billable SEGMENT — 160 characters of plain text — not the
+// message, so a long announcement counts as several. That is what Twilio
+// charges for and what sms_usage records; customer-facing text says what one
+// SMS is. Login and claim codes are never counted (Supabase Auth sends them,
+// see src/lib/sms/cap.ts), and unused SMS are not carried over to the next
+// period (P8).
 //
-// THESE FIGURES ARE PROVISIONAL and Peter set them as such: "it's easier to
-// implement with a set figure than none, and it's easy to change." They are
-// not measured. N11 is collecting the data that should eventually replace
-// them, which is the whole reason measurement shipped before enforcement.
+// The year is the tenant's subscription year, starting on the most recent
+// anniversary of tenants.sms_period_start (src/lib/sms/period.ts).
 //
-// In code rather than in the system-admin UI on purpose. The rule is that the
-// cap follows the TIER and cannot be set per tenant; a form field for it would
-// eventually be used to make an exception for one tenant, which is exactly the
-// rule being broken. Changing a number here is a one-line PR with review.
+// THESE FIGURES ARE STARTING VALUES. Peter chose them to be tuned from real
+// data after a larger event. For comparison, N24's caps were about 143, 286
+// and 429 SMS per MONTH at 0.70 SEK a segment.
 //
-// Unrecognised tier gets the lowest cap, matching maxTenantAdmins: a renamed
-// or hand-edited tier value restricts spending rather than removing the limit.
-export const MONTHLY_SMS_CAP: Record<Tier, number> = {
-  standard: 100,
-  premium: 200,
-  professional: 300,
+// In code rather than in the system-admin UI on purpose (the N24 rule stays):
+// the allowance follows the TIER and cannot be set per tenant. A form field
+// would eventually be used to make an exception for one tenant, which is
+// exactly the rule being broken. Changing a number here is a one-line PR.
+//
+// Unrecognised tier gets the lowest allowance, matching maxTenantAdmins: a
+// renamed or hand-edited tier value restricts sending rather than removing
+// the limit.
+export const YEARLY_SMS_ALLOWANCE: Record<Tier, number> = {
+  standard: 150,
+  premium: 1000,
+  professional: 3000,
 }
 
-export function monthlySmsCap(tier: string): number {
-  if (!isTier(tier)) return MONTHLY_SMS_CAP[TIER_ORDER[0]]
+export function yearlySmsAllowance(tier: string): number {
+  if (!isTier(tier)) return YEARLY_SMS_ALLOWANCE[TIER_ORDER[0]]
 
-  return MONTHLY_SMS_CAP[tier]
+  return YEARLY_SMS_ALLOWANCE[tier]
 }
 
 // N23: how many events a tenant may have that are not archived, by tier.

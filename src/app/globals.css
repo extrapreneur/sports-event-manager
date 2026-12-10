@@ -44,55 +44,62 @@
     text-transform: uppercase;
   }
 
-  /* The faint top accent line on cards. 28% strength, not a bold stripe. */
-  .card-accent-primary.card-accent-primary {
+  /* The card surface — every white panel in the app, via CARD_SURFACE and
+     AppCard. A faint 1.75px ring in the accent colour on all four sides,
+     lifted off the page by a soft two-layer drop shadow: a tight 1px edge,
+     and a wider lift pulled in by the -6px spread so it pools under the card
+     rather than haloing out to the sides.
+
+     The ring replaced one-sided edge stripes (inset 2-3px on the top or left),
+     which read as a stock AI-generated look. It is a mix with white rather
+     than the colour itself so it stays quiet in every palette.
+
+     --accent-c is the ring colour. It defaults to the tenant primary, and
+     falls back to a neutral grey where no tenant theme is mounted (system
+     admin, login, invite): at 16% that grey lands on the same tone as the
+     edge hairline, so those pages get the shadow with a plain border.
+
+     Doubled class: AppCard passes HeroUI's `shadow-none` utility, which sits
+     in a later layer and would otherwise win. Hover utilities such as
+     hover:border-tenant-primary-edge are (0,2,0) too and come later, so they
+     still apply. */
+  .card-surface.card-surface {
+    --accent-c: hsl(var(--tenant-primary, 220 13% 46%));
+    border: 1.75px solid color-mix(in srgb, var(--accent-c) 16%, white);
     box-shadow:
-      theme('boxShadow.card'),
-      inset 0 2px 0 color-mix(in srgb, hsl(var(--tenant-primary)) 28%, white);
+      0 1px 2px rgba(17, 24, 39, 0.04),
+      0 6px 16px -6px rgba(17, 24, 39, 0.12);
+  }
+
+  /* Accent modifiers only change the ring colour. Primary is the default
+     above, so card-accent-primary and card-accent-left are kept as no-op
+     markers until their call sites are cleaned up. Triple class so they beat
+     the default whatever order the classes are listed in. */
+  .card-accent-secondary.card-accent-secondary.card-accent-secondary {
+    --accent-c: hsl(var(--tenant-secondary));
   }
 
   /* Publish status is a health signal, so its accent is fixed green rather
      than the tenant's theme colour. */
-  .card-accent-success.card-accent-success {
-    box-shadow:
-      theme('boxShadow.card'),
-      inset 0 2px 0 rgba(21, 128, 61, 0.45);
+  .card-accent-success.card-accent-success.card-accent-success {
+    --accent-c: rgb(21 128 61);
   }
 
-  .card-accent-secondary.card-accent-secondary {
-    box-shadow:
-      theme('boxShadow.card'),
-      inset 0 2px 0 color-mix(in srgb, hsl(var(--tenant-secondary)) 28%, white);
-  }
+  /* Coloured per item rather than by the tenant theme — for cards where the
+     colour identifies WHICH item it is, e.g. MYSCH-01's work area cards. The
+     colour comes from `workAreaColorMap`, passed as `--card-accent` on the
+     element; it falls back to the tenant primary so the card is never
+     uncoloured if a caller forgets.
 
-  /* Same accent, rotated to the leading edge — for rows in a list where a
-     top line would read as a divider between items rather than as a mark on
-     one. Wider than the 2px top line because a vertical edge reads thinner
-     at the same weight. */
-  .card-accent-left.card-accent-left {
-    box-shadow:
-      theme('boxShadow.card'),
-      inset 3px 0 0 color-mix(in srgb, hsl(var(--tenant-primary)) 28%, white);
-  }
-
-  /* Same leading edge, but coloured per item rather than by the tenant theme.
-     For lists where the edge identifies WHICH item it is — MYSCH-01's work
-     area cards — instead of just marking it as one. The colour comes from
-     `workAreaColorMap`, passed as `--card-accent` on the element; it falls
-     back to the tenant primary so the class is never edgeless if a caller
-     forgets.
-
-     Used unmixed, unlike the tenant-themed variants above. Callers pass the
-     palette's `bg`, which is already pastel and tuned to sit quietly, so it
-     needs no lightening — and the 28% mix this used to apply turned every
-     edge into a grey sliver, since a pastel at 28% against white is barely a
-     colour at all. The fallback is a saturated hue and does come out stronger,
-     but it only renders when a caller forgot the variable, which the MYSCH-01
-     tests guard against. */
-  .card-accent-left-themed.card-accent-left-themed {
-    box-shadow:
-      theme('boxShadow.card'),
-      inset 3px 0 0 var(--card-accent, hsl(var(--tenant-primary)));
+     These fill instead of ring: the colour moves into the surface, and there
+     is no visible border (transparent rather than none, so the card keeps its
+     width and does not shift). The palette's `bg` is already pastel, so 35%
+     against white is enough. The shadow is kept faint, since a tinted fill
+     already separates the card from the page. */
+  .card-accent-left-themed.card-accent-left-themed.card-accent-left-themed {
+    background-color: color-mix(in srgb, var(--card-accent, hsl(var(--tenant-primary))) 35%, white);
+    border-color: transparent;
+    box-shadow: theme('boxShadow.card');
   }
 }
 

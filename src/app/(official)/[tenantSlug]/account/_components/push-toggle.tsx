@@ -14,15 +14,23 @@ import {
 
 interface Props {
   vapidPublicKey: string
+  /** N88: false on Standard, where announcements are never sent as SMS. */
+  announcementSms?: boolean
 }
 
 // N31: per-device opt-in for push notifications, shown under the SMS toggle.
 // Push is sent in addition to SMS, so turning this off never affects the SMS
 // above it — the hints say so, because that is the first question a user has.
 //
+// N88 (P6): on Standard there is no announcement SMS for push to be "in
+// addition to", so the hints say announcements come here and in the app
+// instead. The page is per tenant, so a person in two clubs sees the hint for
+// the club whose page this is — while the switch itself is per device and
+// covers both.
+//
 // Whether push works is a property of the browser, which the server cannot
 // see, so the row renders a neutral state until it has mounted and checked.
-export function PushToggle({ vapidPublicKey }: Props) {
+export function PushToggle({ vapidPublicKey, announcementSms = true }: Props) {
   const { t } = useTranslation('official')
   const [support, setSupport] = useState<PushSupport | null>(null)
   const [blocked, setBlocked] = useState(false)
@@ -70,9 +78,11 @@ export function PushToggle({ vapidPublicKey }: Props) {
 
   let hint: string
   if (support === 'needs-install') hint = t('account.pushHintInstallIos')
-  else if (support === 'unsupported') hint = t('account.pushHintUnsupported')
+  else if (support === 'unsupported')
+    hint = t(announcementSms ? 'account.pushHintUnsupported' : 'account.pushHintUnsupportedNoSms')
   else if (blocked) hint = t('account.pushHintBlocked')
-  else hint = enabled ? t('account.pushHintOn') : t('account.pushHintOff')
+  else if (enabled) hint = t(announcementSms ? 'account.pushHintOn' : 'account.pushHintOnNoSms')
+  else hint = t(announcementSms ? 'account.pushHintOff' : 'account.pushHintOffNoSms')
 
   return (
     <div className="mt-4 flex items-center justify-between gap-4 border-t border-edge-soft pt-4">

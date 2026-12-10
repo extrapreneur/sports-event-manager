@@ -321,6 +321,53 @@ export async function setTenantSmsSenderId(
   return {}
 }
 
+// N88: the start of the tenant's SMS subscription year. The allowance itself
+// follows the tier and is never set per tenant; only when the year starts is,
+// because tenants sign up on different days (migration 20261209142928).
+//
+// Not in the future: period.ts would then count from the anniversary BEFORE
+// it, i.e. usage from before the date. A past date is fine — it moves the
+// current period back, which is the point when lining it up with an
+// agreement signed earlier.
+const setTenantSmsPeriodStartSchema = z.object({
+  tenantId: z.guid(),
+  smsPeriodStart: z.iso
+    .date()
+    .refine((date) => date <= new Date().toISOString().slice(0, 10), 'future'),
+})
+
+export async function setTenantSmsPeriodStart(
+  tenantId: string,
+  smsPeriodStart: string
+): Promise<{ error?: string }> {
+  const check = await assertSystemAdmin()
+  if (!check.ok) return { error: check.error }
+  const { supabase, userId } = check
+
+  const parsed = setTenantSmsPeriodStartSchema.safeParse({ tenantId, smsPeriodStart })
+  if (!parsed.success) return { error: await tError('actionErrors.invalidSmsPeriodStart') }
+
+  const { error } = await supabase
+    .from('tenants')
+    .update({ sms_period_start: parsed.data.smsPeriodStart })
+    .eq('id', parsed.data.tenantId)
+
+  if (error) return { error: await tError('actionErrors.updateSmsPeriodStartFailed') }
+
+  await logAuditEvent({
+    tenantId: parsed.data.tenantId,
+    actorUserId: userId,
+    actorRole: 'system_admin',
+    action: 'tenant_sms_period_changed',
+    targetType: 'tenant',
+    targetId: parsed.data.tenantId,
+    detail: { smsPeriodStart: parsed.data.smsPeriodStart },
+  })
+
+  revalidatePath('/admin/' + parsed.data.tenantId)
+  return {}
+}
+
 // N20: make someone a tenant admin, by phone number.
 //
 // Phone rather than email because it is the only identity this platform has —

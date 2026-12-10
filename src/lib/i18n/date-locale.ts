@@ -87,3 +87,26 @@ export function formatMoney(
  * country, this becomes a tenant setting rather than a constant.
  */
 export const EVENT_TIME_ZONE = 'Europe/Stockholm'
+
+/**
+ * A whole count for display (N88's "1 000 SMS"), grouped the regional way —
+ * "3 000" rather than "3000" or "3,000" — through the same pinned locales as
+ * money and dates.
+ */
+export function formatCount(count: number, language?: string | null): string {
+  return new Intl.NumberFormat(dateLocaleFor(language), { maximumFractionDigits: 0 }).format(count)
+}
+
+/**
+ * One calendar day from an ISO instant at UTC midnight (N88's period
+ * boundaries), e.g. "9 december 2027". Read in UTC so a boundary stored as
+ * midnight UTC is not shown as the day before west of Greenwich.
+ */
+export function formatDay(iso: string, language?: string | null): string {
+  return new Date(iso).toLocaleDateString(dateLocaleFor(language), {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
