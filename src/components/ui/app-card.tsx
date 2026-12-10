@@ -11,9 +11,9 @@ import { CARD_SURFACE } from './card-styles'
 // are different values than HeroUI's design tokens of the same name. Always
 // reach for this instead of a raw div.
 //
-// The surface itself now comes from CARD_SURFACE, which carries the design
-// handoff's values. HeroUI's own shadow is switched off so it cannot stack on
-// top of the one CARD_SURFACE sets.
+// The surface itself comes from CARD_SURFACE (ring + drop shadow, see
+// `.card-surface` in globals.css). HeroUI's own shadow is switched off so it
+// cannot stack on top of that one.
 export function AppCard({
   children,
   className,

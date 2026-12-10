@@ -74,9 +74,9 @@ export function TenantList({ tenants, smsUsage }: Props) {
         ) : (
           <Table
             aria-label={t('systemAdmin.tenants')}
-            // HeroUI's wrapper adds its own shadow-small, which wins over
-            // CARD_SURFACE's lighter shadow-card and reads as a heavier border
-            // than every other card. Same reason AppCard passes shadow="none".
+            // HeroUI's wrapper adds its own shadow-small. `.card-surface`
+            // outranks it anyway, but switching it off keeps the intent
+            // explicit. Same reason AppCard passes shadow="none".
             shadow="none"
             classNames={{
               // Tighter on a phone: at 375px the card's p-4 plus HeroUI's px-3

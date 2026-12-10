@@ -37,6 +37,6 @@ describe('EmptyState', () => {
   it('boxes the card variant on the shared card surface', () => {
     const { container } = render(<EmptyStateCard Icon={Bell} title="No programme yet" />)
 
-    expect(container.firstChild).toHaveClass('bg-white', 'border', 'rounded-card')
+    expect(container.firstChild).toHaveClass('bg-white', 'card-surface', 'rounded-card')
   })
 })
