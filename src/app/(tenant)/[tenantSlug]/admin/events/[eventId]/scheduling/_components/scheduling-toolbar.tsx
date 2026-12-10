@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem } from '@heroui/react'
 import { Button } from '@/components/ui/button'
 import { LISTBOX_ITEM } from '@/components/ui/form-fields'
@@ -61,25 +61,34 @@ export function SchedulingToolbar({
         </DropdownMenu>
       </Dropdown>
 
+      {/* Day stepper — one control, so it is drawn as one: a single bordered
+          segment with the arrows inside it, rather than three boxes side by
+          side. The outer border matches the bordered buttons beside it; the
+          inner dividers use the lighter edge tone so the segment reads as a
+          whole. */}
       {availableDays.length > 0 && (
-        <div className="flex items-center gap-1">
+        <div className="flex h-8 items-center overflow-hidden rounded-control border border-edge-field bg-white">
           <Button
             isIconOnly
-            variant="bordered"
+            variant="light"
             size="sm"
+            radius="none"
+            className="h-full"
             onPress={() => onSelectDay(availableDays[dayIndex - 1])}
             isDisabled={dayIndex <= 0}
             aria-label={t('scheduling.prevDay')}
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
-          <span className="text-sm text-gray-600 border border-gray-200 rounded-md px-3 py-1.5 bg-white min-w-[200px] text-center">
+          <span className="flex h-full min-w-[180px] items-center justify-center border-x border-edge px-3 text-sm text-ink-soft">
             {selectedDay ? formatDayLabel(selectedDay, language) : ''}
           </span>
           <Button
             isIconOnly
-            variant="bordered"
+            variant="light"
             size="sm"
+            radius="none"
+            className="h-full"
             onPress={() => onSelectDay(availableDays[dayIndex + 1])}
             isDisabled={dayIndex >= availableDays.length - 1}
             aria-label={t('scheduling.nextDay')}
@@ -93,7 +102,15 @@ export function SchedulingToolbar({
         <span className="text-xs text-gray-400">{t('scheduling.dragPaintSaving')}</span>
       )}
 
-      <Button variant="bordered" size="sm" onPress={() => window.print()}>
+      {/* Print is a utility, not a step in scheduling, so it is a quiet
+          borderless button rather than a fourth outlined box in the row. */}
+      <Button
+        variant="light"
+        size="sm"
+        className="text-ink-soft"
+        startContent={<Printer className="w-4 h-4" />}
+        onPress={() => window.print()}
+      >
         {t('scheduling.print')}
       </Button>
     </div>
