@@ -1,0 +1,53 @@
+name: Detect docs-only change
+description: >
+  Sets output `code` to 'false' when a pull request touches only
+  documentation, and 'true' otherwise. Anything else (push, schedule,
+  workflow_dispatch, an empty or unreadable diff) is 'true', so the caller
+  falls back to running everything. Needs a checkout with fetch-depth: 0.
+
+outputs:
+  code:
+    description: "'true' if the change touches anything besides docs"
+    value: ${{ steps.detect.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+    - id: detect
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${BASE_SHA:-}" ] || [ -z "${HEAD_SHA:-}" ]; then
+          echo "Not a pull request: running all checks."
+          echo "code=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # Three dots: what the PR branch changed since it left main, not what
+        # main gained in the meantime.
+        changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+        if [ -z "$changed" ]; then
+          echo "Empty diff: running all checks."
+          echo "code=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # Docs = Markdown anywhere, plus everything under docs/ and .claude/.
+        # Nothing in src/, tests/ or the build reads these files (only
+        # comments and one GitHub link mention them), so no check can change
+        # outcome because of them. Format is the exception — Prettier checks
+        # Markdown — and its job does not use this action.
+        non_docs=$(printf '%s\n' "$changed" | grep -vE '\.md$|^docs/|^\.claude/' || true)
+
+        if [ -n "$non_docs" ]; then
+          echo "Non-docs files changed:"
+          printf '%s\n' "$non_docs" | sed 's/^/  /'
+          echo "code=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Docs-only change: code checks will report as skipped."
+          echo "code=false" >> "$GITHUB_OUTPUT"
+        fi
