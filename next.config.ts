@@ -7,9 +7,10 @@ const nextConfig: NextConfig = {
   output: 'standalone', // required for Docker
   // X-Powered-By only advertises the framework and version to scanners.
   poweredByHeader: false,
-  // B33: security headers on every response, including static files, sw.js
-  // and the manifest, which src/proxy.ts never sees. See the module for what
-  // each header is for and how the CSP was rolled out.
+  // B33: the static security headers on every response, including static
+  // files, sw.js and the manifest, which src/proxy.ts never sees. The CSP is
+  // not here: it carries a per-request nonce, so src/proxy.ts sets it (N83).
+  // See the module for what each header is for.
   async headers() {
     return [
       {
@@ -19,7 +20,6 @@ const nextConfig: NextConfig = {
           sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
           sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
           isDev: process.env.NODE_ENV === 'development',
-          enforceCsp: true,
         }),
       },
     ]

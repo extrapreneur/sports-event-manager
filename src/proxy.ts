@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { logger } from '@/lib/logger'
+import { buildCsp, enforceCsp } from '@/lib/security/headers'
 
 const ENGINE_OFFICIALS_PATH =
   /^\/api\/internal\/events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/officials$/i
@@ -76,6 +77,39 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse
   }
 
+  // N83: nonce-based CSP. Any new early return must be non-HTML, or move
+  // below this point: a page served from above gets no nonce, and once the
+  // CSP is enforced 'strict-dynamic' blocks every script on it.
+  //
+  // Next reads the nonce from the CSP header of the FORWARDED REQUEST, not
+  // from the response, so passThrough() sets it there as well. Every response
+  // that can lead to a page must come from passThrough(): the one made at the
+  // top of this function forwards no nonce, which is why supabaseResponse is
+  // replaced here and setAll uses passThrough() too. withCsp() adds the
+  // header the browser enforces.
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
+  const csp = buildCsp({
+    nonce,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+    isDev: process.env.NODE_ENV === 'development',
+  })
+  const cspHeader = enforceCsp ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only'
+
+  const passThrough = () => {
+    const headers = new Headers(request.headers)
+    headers.set('x-nonce', nonce)
+    headers.set(cspHeader, csp)
+    return NextResponse.next({ request: { headers } })
+  }
+  const withCsp = (response: NextResponse) => {
+    response.headers.set(cspHeader, csp)
+    return response
+  }
+
+  supabaseResponse = passThrough()
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -86,7 +120,9 @@ export async function proxy(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          supabaseResponse = NextResponse.next({ request })
+          // After request.cookies.set: passThrough() copies the request
+          // headers, so it must see the rotated cookies.
+          supabaseResponse = passThrough()
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           )
@@ -143,17 +179,17 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublicPath) {
     // For API routes, return 401 JSON instead of redirecting to login HTML
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return withCsp(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
     }
-    return NextResponse.redirect(new URL('/login', request.url))
+    return withCsp(NextResponse.redirect(new URL('/login', request.url)))
   }
 
   // Logged-in users have no business on the login page — send them to role routing
   if (user && pathname === '/login') {
-    return NextResponse.redirect(new URL('/', request.url))
+    return withCsp(NextResponse.redirect(new URL('/', request.url)))
   }
 
-  return supabaseResponse
+  return withCsp(supabaseResponse)
 }
 
 // manifest.webmanifest is excluded because browsers fetch it without cookies

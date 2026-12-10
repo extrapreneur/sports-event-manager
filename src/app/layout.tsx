@@ -31,6 +31,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // and what tells a browser's translate prompt the page is not already in the
   // reader's language. Date formatting follows only the language half of it —
   // see src/lib/i18n/date-locale.ts.
+  //
+  // CSP WARNING (N83): this call reads the session, which makes every page
+  // render dynamically, and the nonce CSP depends on that. A page that
+  // becomes static gets no nonce on its scripts, and 'strict-dynamic' blocks
+  // them. If this ever stops reading the session, see
+  // src/lib/security/headers.ts first.
   const language = await getUserLanguage()
 
   return (
