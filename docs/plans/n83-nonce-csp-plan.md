@@ -188,7 +188,7 @@ only deploys from `main` (Actions → Deploy to prod → Run workflow).
 **Why click-through instead of watching Sentry for days:** the app has no active users
 until the next race (Viadal 2027, August). CSP reports only come from page visits, so the
 only reports are from our own clicking. Check Sentry right after each click-through. (The
-card's done-criterion still says "one week with no reports"; see §6.5.)
+card's done-criterion was changed to match; see §6.5.)
 
 ### PR 1 — Report-Only (branch `feat/N83-nonce-csp`)
 
@@ -253,7 +253,7 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
    **Re-open if** an SVG is added (in `public/` or as an app icon), or `sw.js` gains a
    fetch handler or `importScripts`. The matcher excludes `.svg`, so a new SVG gets no
    CSP at all.
-5. **Open: the card's done-criterion.** The card says "no new CSP reports in Sentry for a
-   week". With no active users until Viadal 2027 that gives no signal (§5). Proposed:
-   "click-through on prod with PR 2 deployed, no CSP reports". Needs a decision before the
-   card text is changed.
+5. **Decided 2026-12-10: the card's done-criterion.** Was "no new CSP reports in Sentry
+   for a week". With no active users until Viadal 2027 that gives no signal (§5). Now: a
+   click-through on prod with PR 2 deployed, and no CSP reports in Sentry from it. Card
+   text updated.
