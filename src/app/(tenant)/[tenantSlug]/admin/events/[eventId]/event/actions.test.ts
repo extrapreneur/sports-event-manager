@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { saveEvent, uploadEventLogo } from './actions'
+import { saveEvent, saveEventStages, uploadEventLogo } from './actions'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { hasAdminAccessToTenant } from '@/lib/auth/tenant'
 import { redirect } from 'next/navigation'
@@ -33,7 +33,7 @@ vi.mock('@/lib/logger', () => ({
 
 function chain(result: unknown) {
   const builder: Record<string, unknown> = {}
-  for (const method of ['select', 'eq', 'update', 'delete', 'insert']) {
+  for (const method of ['select', 'eq', 'update', 'delete', 'insert', 'order']) {
     builder[method] = vi.fn(() => builder)
   }
   builder.single = vi.fn(() => Promise.resolve(result))
@@ -322,6 +322,172 @@ describe('saveEvent', () => {
       '/[tenantSlug]/admin/events/[eventId]/event',
       'page'
     )
+  })
+})
+
+describe('saveEventStages (B51)', () => {
+  const STAGES_INPUT = { tenantId: TENANT_ID, eventId: EVENT_ID, stages: [RACE_STAGE] }
+  const NEW_STAGE_ID = '33333333-3333-3333-3333-333333333333'
+  const STORED_STAGE = {
+    id: NEW_STAGE_ID,
+    name: 'Stage 1',
+    stage_type: 'race',
+    race_type: 'distance',
+    start_time: '2026-06-01T08:00:00+00:00',
+    end_time: '2026-06-01T10:00:00+00:00',
+    venue: 'Start line',
+    results_url: null,
+    position: 0,
+  }
+
+  function readBackBuilders(
+    stagesResult: unknown = { data: [STORED_STAGE], error: null },
+    distancesResult: unknown = {
+      data: [{ label: '10 km', position: 0, stage_id: NEW_STAGE_ID }],
+      error: null,
+    }
+  ) {
+    return [chain(stagesResult), chain(distancesResult)] as const
+  }
+
+  it('redirects to /login when there is no authenticated user', async () => {
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+      from: vi.fn(),
+      rpc: vi.fn(),
+    } as never)
+
+    await expect(saveEventStages(STAGES_INPUT)).rejects.toThrow('NEXT_REDIRECT')
+  })
+
+  it('rejects ids that are not uuids before checking access', async () => {
+    const fromMock = vi.fn()
+    mockClient(fromMock)
+
+    const result = await saveEventStages({ ...STAGES_INPUT, eventId: 'not-a-uuid' })
+
+    expect(result).toEqual({ error: 'Not authorized' })
+    expect(hasAdminAccessToTenant).not.toHaveBeenCalled()
+    expect(fromMock).not.toHaveBeenCalled()
+  })
+
+  it('returns an authorization error and writes nothing when access is denied', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(false)
+    const fromMock = vi.fn()
+    const rpcMock = mockClient(fromMock)
+
+    const result = await saveEventStages(STAGES_INPUT)
+
+    expect(result).toEqual({ error: 'Not authorized' })
+    expect(fromMock).not.toHaveBeenCalled()
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('blocks removing the last Race stage from a published event, before writing anything', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(true)
+    const fromMock = vi.fn().mockReturnValueOnce(statusBuilderFor('published'))
+    const rpcMock = mockClient(fromMock)
+
+    const result = await saveEventStages({ ...STAGES_INPUT, stages: [NON_RACE_STAGE] })
+
+    expect(result).toEqual({
+      error: 'Cannot remove the last Race stage from a published event.',
+    })
+    expect(fromMock).toHaveBeenCalledTimes(1)
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('writes only the derived dates to events, leaving name, description and logo alone', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(true)
+    const eventsBuilder = chain({ error: null })
+    const fromMock = vi
+      .fn()
+      .mockReturnValueOnce(statusBuilderFor('draft'))
+      .mockReturnValueOnce(eventsBuilder)
+      .mockReturnValueOnce(readBackBuilders()[0])
+      .mockReturnValueOnce(readBackBuilders()[1])
+    mockClient(fromMock)
+
+    await saveEventStages(STAGES_INPUT)
+
+    expect(eventsBuilder.update).toHaveBeenCalledWith({
+      start_date: '2026-06-01',
+      end_date: '2026-06-01',
+    })
+  })
+
+  it('syncs the stages and returns them as stored, with the id the database gave a new stage', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(true)
+    const [stagesBuilder, distancesBuilder] = readBackBuilders()
+    const fromMock = vi
+      .fn()
+      .mockReturnValueOnce(statusBuilderFor('draft'))
+      .mockReturnValueOnce(chain({ error: null }))
+      .mockReturnValueOnce(stagesBuilder)
+      .mockReturnValueOnce(distancesBuilder)
+    const rpcMock = mockClient(fromMock)
+
+    const result = await saveEventStages(STAGES_INPUT)
+
+    expect(rpcMock).toHaveBeenCalledWith(
+      'sync_event_stages',
+      expect.objectContaining({ p_event_id: EVENT_ID, p_tenant_id: TENANT_ID })
+    )
+    expect(stagesBuilder.eq).toHaveBeenCalledWith('event_id', EVENT_ID)
+    expect(stagesBuilder.eq).toHaveBeenCalledWith('tenant_id', TENANT_ID)
+    expect(result).toEqual({
+      stages: [
+        {
+          id: NEW_STAGE_ID,
+          name: 'Stage 1',
+          stage_type: 'race',
+          race_type: 'distance',
+          start_time: '2026-06-01T08:00',
+          end_time: '2026-06-01T10:00',
+          venue: 'Start line',
+          results_url: null,
+          position: 0,
+          distances: [{ label: '10 km', position: 0 }],
+        },
+      ],
+    })
+    expect(updateTag).toHaveBeenCalledWith(`tenant-${TENANT_ID}-event-info`)
+    expect(updateTag).toHaveBeenCalledWith(`tenant-${TENANT_ID}-admin-dashboard`)
+  })
+
+  it('translates the rpc error and does not read back or revalidate', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(true)
+    const fromMock = vi
+      .fn()
+      .mockReturnValueOnce(statusBuilderFor('draft'))
+      .mockReturnValueOnce(chain({ error: null }))
+    mockClient(fromMock, { sync_event_stages: { error: { message: 'stage sync failed' } } })
+
+    const result = await saveEventStages(STAGES_INPUT)
+
+    expect(result).toEqual({ error: GENERIC_SAVE_ERROR })
+    expect(fromMock).toHaveBeenCalledTimes(2)
+    expect(updateTag).not.toHaveBeenCalled()
+  })
+
+  it('returns an error, never an empty list, when the read-back fails (F-REL-10)', async () => {
+    vi.mocked(hasAdminAccessToTenant).mockResolvedValue(true)
+    const [stagesBuilder, distancesBuilder] = readBackBuilders({
+      data: null,
+      error: { message: 'read failed' },
+    })
+    const fromMock = vi
+      .fn()
+      .mockReturnValueOnce(statusBuilderFor('draft'))
+      .mockReturnValueOnce(chain({ error: null }))
+      .mockReturnValueOnce(stagesBuilder)
+      .mockReturnValueOnce(distancesBuilder)
+    mockClient(fromMock)
+
+    const result = await saveEventStages(STAGES_INPUT)
+
+    expect(result).toEqual({ error: GENERIC_SAVE_ERROR })
+    expect(result).not.toHaveProperty('stages')
   })
 })
 

@@ -11,7 +11,7 @@ import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { eventInfoCacheTag, adminDashboardCacheTag } from '@/lib/cache/tags'
 import { translateActionError as tError } from '@/lib/actions/action-error'
-import { normalizeResultsUrl } from './_utils'
+import { normalizeResultsUrl, toStageInputs } from './_utils'
 import { adminEventRoutePattern } from '@/lib/events/paths'
 
 const tenantIdSchema = z.guid()
@@ -53,92 +53,67 @@ export interface SaveEventResult {
   error?: string
 }
 
-export async function saveEvent(input: SaveEventInput): Promise<SaveEventResult> {
-  const supabase = await createSupabaseServerClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+type ServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>
 
-  if (!user) redirect('/login')
-
-  if (!(await hasAdminAccessToTenant(user.id, input.tenantId)))
-    return { error: await tError('actionErrors.notAuthorized') }
-
-  // Scheduling granularity is fixed at 60 min in v1 (PO decision, 2026-09-30).
-  // The UI no longer offers a choice; this guard is the server-side half, so a
-  // direct call to this action can't write a value the scheduling grid mishandles
-  // across midnight. See DatesAndGranularitySection for the underlying defect.
-  if (input.scheduling_granularity_min !== 60) {
-    return { error: await tError('actionErrors.granularityFixed') }
-  }
-
-  // Stage model v0.7: a published event must keep at least one Race stage
-  // (mirrors the same check in publishEvent). Checked before any write so a
-  // rejected save never leaves the events row partially updated. Fails
-  // closed: if we can't confirm the event isn't published, we don't proceed.
+// Stage model v0.7: a published event must keep at least one Race stage
+// (mirrors the same check in publishEvent). Run before any write so a
+// rejected save never leaves the events row partially updated. Fails
+// closed: if we can't confirm the event isn't published, we don't proceed.
+// Returns the error to show, or null when the save may go ahead.
+async function raceStageGuard(
+  supabase: ServerClient,
+  tenantId: string,
+  eventId: string,
+  stages: StageInput[],
+  logContext: string
+): Promise<string | null> {
   const { data: currentEvent, error: currentEventError } = await supabase
     .from('events')
     .select('status')
-    .eq('id', input.eventId)
-    .eq('tenant_id', input.tenantId)
+    .eq('id', eventId)
+    .eq('tenant_id', tenantId)
     .single()
 
   if (currentEventError)
-    return {
-      error: await translateDbError('saveEvent: current event lookup failed', currentEventError),
-    }
+    return translateDbError(`${logContext}: current event lookup failed`, currentEventError)
 
-  const stageRowsHaveRaceStage = input.stages.some((s) => s.name.trim() && s.stage_type === 'race')
+  const stageRowsHaveRaceStage = stages.some((s) => s.name.trim() && s.stage_type === 'race')
   if (currentEvent.status === 'published' && !stageRowsHaveRaceStage) {
     // Same message the DB raises as P0003 for this invariant (DB_ERROR_KEYS in
     // db-error-message.ts). Read from the same key rather than repeating the
     // literal, so this UI-level guard and the DB-level one can't drift apart
     // or land in different languages.
     const t = await getServerTranslation(await getUserLanguage(), 'admin')
-    return { error: t('eventConfig.cannotRemoveLastRaceStage') }
+    return t('eventConfig.cannotRemoveLastRaceStage')
   }
+  return null
+}
 
-  // Derive start_date / end_date from Race stage times so the events row stays
-  // coherent even though those columns are now nullable.
-  const raceStages = input.stages.filter((s) => s.stage_type === 'race' && s.start_time)
-  const derivedStartDate = raceStages.length > 0 ? raceStages[0].start_time!.slice(0, 10) : null
-  const derivedEndDate =
-    raceStages.length > 0
-      ? ((raceStages.at(-1)!.end_time ?? raceStages.at(-1)!.start_time)?.slice(0, 10) ?? null)
-      : null
+// Derive start_date / end_date from Race stage times so the events row stays
+// coherent even though those columns are now nullable.
+function derivedEventDates(stages: StageInput[]): {
+  start_date: string | null
+  end_date: string | null
+} {
+  const raceStages = stages.filter((s) => s.stage_type === 'race' && s.start_time)
+  if (raceStages.length === 0) return { start_date: null, end_date: null }
+  const last = raceStages.at(-1)!
+  return {
+    start_date: raceStages[0].start_time!.slice(0, 10),
+    end_date: (last.end_time ?? last.start_time)?.slice(0, 10) ?? null,
+  }
+}
 
-  // NOT NULL columns: only include if non-empty so we don't violate constraints
-  // on an incomplete draft. Nullable columns: always include so admins can clear them.
-  const { error: eventError } = await supabase
-    .from('events')
-    .update({
-      ...(input.name ? { name: input.name } : {}),
-      ...(input.event_type ? { event_type: input.event_type } : {}),
-      start_date: derivedStartDate,
-      end_date: derivedEndDate,
-      description: input.description || null,
-      location: input.location || null,
-      // Deliberately NOT `input.logo_url || null`, unlike the two fields
-      // above. The logo is owned by uploadEventLogo and removeEventLogo,
-      // which write the column themselves; this form field only ever carries
-      // a copy of it. Coercing an empty copy to null meant any client-side
-      // staleness silently destroyed the row's logo — the file stayed in the
-      // bucket while events.logo_url went null, and the official-facing
-      // screen fell back to its placeholder. An empty value here now means
-      // "this save has nothing to say about the logo", so the column is left
-      // alone; clearing it is an explicit action, not a side effect.
-      ...(input.logo_url ? { logo_url: input.logo_url } : {}),
-      scheduling_granularity_min: input.scheduling_granularity_min,
-    })
-    .eq('id', input.eventId)
-    .eq('tenant_id', input.tenantId)
-
-  if (eventError)
-    return { error: await translateDbError('saveEvent: events update failed', eventError) }
-
-  // Atomically replace all stages AND their distances via RPC (delete + insert
-  // in one transaction). Distances are now embedded per Race stage in p_stages.
-  const stageRows = input.stages
+// Atomically replace all stages AND their distances via RPC (delete + insert
+// in one transaction). Distances are embedded per Race stage in p_stages.
+async function syncStages(
+  supabase: ServerClient,
+  tenantId: string,
+  eventId: string,
+  stages: StageInput[],
+  logContext: string
+): Promise<string | null> {
+  const stageRows = stages
     .filter((s) => s.name.trim())
     .map((s, i) => ({
       ...(s.id ? { id: s.id } : {}),
@@ -165,29 +140,196 @@ export async function saveEvent(input: SaveEventInput): Promise<SaveEventResult>
     }))
 
   const { error: rpcError } = await supabase.rpc('sync_event_stages', {
-    p_event_id: input.eventId,
-    p_tenant_id: input.tenantId,
+    p_event_id: eventId,
+    p_tenant_id: tenantId,
     p_stages: stageRows,
   })
 
-  if (rpcError)
-    return { error: await translateDbError('saveEvent: sync_event_stages failed', rpcError) }
+  if (rpcError) return translateDbError(`${logContext}: sync_event_stages failed`, rpcError)
+  return null
+}
 
+function revalidateEventWrites(tenantId: string) {
   revalidatePath(adminEventRoutePattern('event'), 'page')
   revalidatePath(adminEventRoutePattern('dashboard'), 'page')
 
-  // PERF-06 / F-PERF-04 Phase 2 (ADR-0003): saveEvent touches events,
+  // PERF-06 / F-PERF-04 Phase 2 (ADR-0003): these writes touch events,
   // event_stages and event_distances, which the cached event-info page reads.
   // admin/event and admin/workstations read uncached (amended 2026-11-12).
   // updateTag (not revalidateTag) so the write shows on the next render.
-  updateTag(eventInfoCacheTag(input.tenantId))
+  updateTag(eventInfoCacheTag(tenantId))
 
   // PERF-06 / F-PERF-04 Phase 3: the dashboard's cached summary reads events
   // (name, dates, status) and event_stages (race-stage count) — both changed
-  // by this same write.
-  updateTag(adminDashboardCacheTag(input.tenantId))
+  // by the same writes.
+  updateTag(adminDashboardCacheTag(tenantId))
+}
 
+export async function saveEvent(input: SaveEventInput): Promise<SaveEventResult> {
+  const supabase = await createSupabaseServerClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) redirect('/login')
+
+  if (!(await hasAdminAccessToTenant(user.id, input.tenantId)))
+    return { error: await tError('actionErrors.notAuthorized') }
+
+  // Scheduling granularity is fixed at 60 min in v1 (PO decision, 2026-09-30).
+  // The UI no longer offers a choice; this guard is the server-side half, so a
+  // direct call to this action can't write a value the scheduling grid mishandles
+  // across midnight. See DatesAndGranularitySection for the underlying defect.
+  if (input.scheduling_granularity_min !== 60) {
+    return { error: await tError('actionErrors.granularityFixed') }
+  }
+
+  const guardError = await raceStageGuard(
+    supabase,
+    input.tenantId,
+    input.eventId,
+    input.stages,
+    'saveEvent'
+  )
+  if (guardError) return { error: guardError }
+
+  // NOT NULL columns: only include if non-empty so we don't violate constraints
+  // on an incomplete draft. Nullable columns: always include so admins can clear them.
+  const { error: eventError } = await supabase
+    .from('events')
+    .update({
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.event_type ? { event_type: input.event_type } : {}),
+      ...derivedEventDates(input.stages),
+      description: input.description || null,
+      location: input.location || null,
+      // Deliberately NOT `input.logo_url || null`, unlike the two fields
+      // above. The logo is owned by uploadEventLogo and removeEventLogo,
+      // which write the column themselves; this form field only ever carries
+      // a copy of it. Coercing an empty copy to null meant any client-side
+      // staleness silently destroyed the row's logo — the file stayed in the
+      // bucket while events.logo_url went null, and the official-facing
+      // screen fell back to its placeholder. An empty value here now means
+      // "this save has nothing to say about the logo", so the column is left
+      // alone; clearing it is an explicit action, not a side effect.
+      ...(input.logo_url ? { logo_url: input.logo_url } : {}),
+      scheduling_granularity_min: input.scheduling_granularity_min,
+    })
+    .eq('id', input.eventId)
+    .eq('tenant_id', input.tenantId)
+
+  if (eventError)
+    return { error: await translateDbError('saveEvent: events update failed', eventError) }
+
+  const syncError = await syncStages(
+    supabase,
+    input.tenantId,
+    input.eventId,
+    input.stages,
+    'saveEvent'
+  )
+  if (syncError) return { error: syncError }
+
+  revalidateEventWrites(input.tenantId)
   return {}
+}
+
+export interface SaveEventStagesInput {
+  tenantId: string
+  eventId: string
+  stages: StageInput[]
+}
+
+export type SaveEventStagesResult = { error: string } | { error?: undefined; stages: StageInput[] }
+
+// B51: the stage modal's Save (and a confirmed stage delete) is the commit for
+// stages, the way info sections are saved by their own actions. Writes only
+// what stages own — event_stages, event_distances and the start/end dates
+// derived from them — and leaves the rest of the events row to saveEvent, so
+// a half-edited event name elsewhere on the form is not saved by accident.
+//
+// Returns the stages as stored. The client must take these, not keep its own
+// copy: sync_event_stages matches on id, so a new stage kept without the id
+// the database gave it would be deleted and re-inserted with a new id by the
+// next save, and workstations.stage_id cascades on that delete.
+export async function saveEventStages(input: SaveEventStagesInput): Promise<SaveEventStagesResult> {
+  const supabase = await createSupabaseServerClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) redirect('/login')
+
+  if (
+    !tenantIdSchema.safeParse(input.tenantId).success ||
+    !eventIdSchema.safeParse(input.eventId).success
+  )
+    return { error: await tError('actionErrors.notAuthorized') }
+
+  if (!(await hasAdminAccessToTenant(user.id, input.tenantId)))
+    return { error: await tError('actionErrors.notAuthorized') }
+
+  const guardError = await raceStageGuard(
+    supabase,
+    input.tenantId,
+    input.eventId,
+    input.stages,
+    'saveEventStages'
+  )
+  if (guardError) return { error: guardError }
+
+  const { error: eventError } = await supabase
+    .from('events')
+    .update(derivedEventDates(input.stages))
+    .eq('id', input.eventId)
+    .eq('tenant_id', input.tenantId)
+
+  if (eventError)
+    return { error: await translateDbError('saveEventStages: events update failed', eventError) }
+
+  const syncError = await syncStages(
+    supabase,
+    input.tenantId,
+    input.eventId,
+    input.stages,
+    'saveEventStages'
+  )
+  if (syncError) return { error: syncError }
+
+  // The write has landed, so revalidate before the read-back: a failed read
+  // must not leave other pages showing the old stages.
+  revalidateEventWrites(input.tenantId)
+
+  const [stagesRes, distancesRes] = await Promise.all([
+    supabase
+      .from('event_stages')
+      .select('id, name, stage_type, race_type, start_time, end_time, venue, results_url, position')
+      .eq('event_id', input.eventId)
+      .eq('tenant_id', input.tenantId)
+      .order('position'),
+    supabase
+      .from('event_distances')
+      .select('label, position, stage_id')
+      .eq('event_id', input.eventId)
+      .eq('tenant_id', input.tenantId)
+      .order('position'),
+  ])
+
+  // F-REL-10: never fall back to an empty list here — the client would
+  // replace its stages with it and the next save would delete them all.
+  if (stagesRes.error)
+    return {
+      error: await translateDbError('saveEventStages: stages read-back failed', stagesRes.error),
+    }
+  if (distancesRes.error)
+    return {
+      error: await translateDbError(
+        'saveEventStages: distances read-back failed',
+        distancesRes.error
+      ),
+    }
+
+  return { stages: toStageInputs(stagesRes.data, distancesRes.data) }
 }
 
 export interface UploadLogoResult {

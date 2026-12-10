@@ -5,6 +5,7 @@ import { createSupabaseServiceClient } from '@/lib/supabase/server'
 import { getCurrentUser, getAdminTenant } from '@/lib/auth/tenant'
 import EventConfigForm from './_components/event-config-form'
 import { canPublish, displayedEventStatus } from '@/lib/events/participant-side'
+import { toStageInputs, type StageRow, type DistanceRow } from './_utils'
 
 interface Props {
   params: Promise<{ tenantSlug: string; eventId: string }>
@@ -21,18 +22,8 @@ interface AdminEventCached {
     status: string
     scheduling_granularity_min: number
   } | null
-  stages: Array<{
-    id: string
-    name: string
-    stage_type: string
-    race_type: string
-    start_time: string | null
-    end_time: string | null
-    venue: string | null
-    results_url: string | null
-    position: number
-  }>
-  distances: Array<{ label: string; position: number; stage_id: string | null }>
+  stages: StageRow[]
+  distances: DistanceRow[]
   info_sections: InfoSection[]
 }
 
@@ -80,14 +71,6 @@ export default async function EventConfigPage({ params }: Props) {
   const isPublished = displayedEventStatus(event.status, tenant.tier) === 'published'
   const tierAllowsPublish = canPublish(tenant.tier)
 
-  // Build per-stage distances map (stage_id → distances[])
-  const distancesByStageId: Record<string, { label: string; position: number }[]> = {}
-  for (const d of distances) {
-    if (!d.stage_id) continue
-    if (!distancesByStageId[d.stage_id]) distancesByStageId[d.stage_id] = []
-    distancesByStageId[d.stage_id].push({ label: d.label, position: d.position })
-  }
-
   return (
     <div className="px-4 py-6 md:px-8 md:py-8">
       <EventConfigForm
@@ -100,18 +83,7 @@ export default async function EventConfigPage({ params }: Props) {
         initialLocation={event.location ?? ''}
         initialLogoUrl={event.logo_url ?? ''}
         initialGranularity={event.scheduling_granularity_min}
-        initialStages={stages.map((s) => ({
-          id: s.id,
-          name: s.name,
-          stage_type: s.stage_type as 'race' | 'non_race',
-          race_type: s.race_type as 'distance' | 'time',
-          start_time: s.start_time ? s.start_time.slice(0, 16) : null,
-          end_time: s.end_time ? s.end_time.slice(0, 16) : null,
-          venue: s.venue ?? '',
-          results_url: s.results_url ?? null,
-          position: s.position,
-          distances: distancesByStageId[s.id] ?? [],
-        }))}
+        initialStages={toStageInputs(stages, distances)}
         initialInfoSections={info_sections}
         isPublished={isPublished}
         tierAllowsPublish={tierAllowsPublish}

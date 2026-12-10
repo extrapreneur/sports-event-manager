@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Textarea } from '@/components/ui/form-fields'
 import {
   saveEvent,
+  saveEventStages,
   uploadEventLogo,
   removeEventLogo,
   type StageInput,
@@ -286,6 +287,22 @@ export default function EventConfigForm({
     })
   }
 
+  // B51: a stage is saved by its own modal (or a confirmed delete), not by
+  // this form's Save — so it neither marks the form dirty nor waits for it.
+  // The stored stages replace local state, so a new stage carries its
+  // database id into every later save (see saveEventStages).
+  async function persistStages(updated: StageInput[]): Promise<boolean> {
+    const result = await saveEventStages({ tenantId, eventId, stages: updated })
+    if (result.error !== undefined) {
+      toastError(result.error)
+      return false
+    }
+    setStages(result.stages)
+    if (result.stages.some((s) => s.stage_type === 'race'))
+      setErrors((prev) => ({ ...prev, stages: undefined }))
+    return true
+  }
+
   function handlePublish() {
     const errs: FormErrors = {}
     if (!name.trim()) errs.name = t('eventConfig.publishRequiresName')
@@ -508,11 +525,7 @@ export default function EventConfigForm({
             <StageList
               stages={stages}
               guideHref={adminEventPath(tenantSlug, eventId, 'help#onboarding-glossary')}
-              onChange={(updated) => {
-                setStages(updated)
-                setSaveSuccess(false)
-                markDirty()
-              }}
+              onChange={persistStages}
             />
             {/* px-4, matching the card's header and stage rows — this sits in
                 the same p-0 card and was indented a step further than
