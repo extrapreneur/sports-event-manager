@@ -71,6 +71,16 @@ describe('HelpGuide (B22)', () => {
     expect(screen.getByText('Etapp')).toBeInTheDocument()
   })
 
+  // N92: tasks (N72) are explained, and the work area entry no longer uses
+  // "uppgift" for something staffed — that word now means a task (B12).
+  it('explains tasks in the glossary, apart from work areas', () => {
+    render(<HelpGuide {...PROPS} />)
+
+    expect(screen.getByText('Uppgift')).toBeInTheDocument()
+    expect(screen.getByText(/i Mitt schema och bockar av den/)).toBeInTheDocument()
+    expect(screen.getByText('Arbetsområde').nextElementSibling).not.toHaveTextContent(/uppgift/i)
+  })
+
   it('does not touch the dashboard hide choice just by being opened', () => {
     render(<HelpGuide {...PROPS} hiddenOnDashboard />)
 
