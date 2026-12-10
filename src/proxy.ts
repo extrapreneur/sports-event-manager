@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { logger } from '@/lib/logger'
+import { buildCsp, enforceCsp } from '@/lib/security/headers'
 
 const ENGINE_OFFICIALS_PATH =
   /^\/api\/internal\/events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/officials$/i
@@ -76,6 +77,42 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse
   }
 
+  // N83: nonce-based CSP. A page returned early from above gets ONLY the old
+  // static policy (from next.config.ts): no nonce and no nonce/Report-Only
+  // policy, so it silently misses the nonce policy. Any new early return must
+  // therefore be non-HTML, or move below this point.
+  //
+  // Next reads the nonce from the CSP header of the FORWARDED REQUEST, not
+  // from the response, so passThrough() sets it there as well. Every response
+  // that can lead to a page must come from passThrough(): the one made at the
+  // top of this function forwards no nonce, which is why supabaseResponse is
+  // replaced here and setAll uses passThrough() too. withCsp() adds the
+  // header the browser enforces.
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
+  const csp = buildCsp({
+    nonce,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+    isDev: process.env.NODE_ENV === 'development',
+  })
+  const cspHeader = enforceCsp ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only'
+
+  const passThrough = () => {
+    const headers = new Headers(request.headers)
+    // No x-nonce header: Next reads the nonce from the forwarded CSP header
+    // below, and nothing in src reads it. Add x-nonce back together with its
+    // first reader (next/script or an inline script).
+    headers.set(cspHeader, csp)
+    return NextResponse.next({ request: { headers } })
+  }
+  const withCsp = (response: NextResponse) => {
+    response.headers.set(cspHeader, csp)
+    return response
+  }
+
+  supabaseResponse = passThrough()
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -86,7 +123,9 @@ export async function proxy(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          supabaseResponse = NextResponse.next({ request })
+          // After request.cookies.set: passThrough() copies the request
+          // headers, so it must see the rotated cookies.
+          supabaseResponse = passThrough()
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           )
@@ -143,17 +182,17 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublicPath) {
     // For API routes, return 401 JSON instead of redirecting to login HTML
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return withCsp(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
     }
-    return NextResponse.redirect(new URL('/login', request.url))
+    return withCsp(NextResponse.redirect(new URL('/login', request.url)))
   }
 
   // Logged-in users have no business on the login page — send them to role routing
   if (user && pathname === '/login') {
-    return NextResponse.redirect(new URL('/', request.url))
+    return withCsp(NextResponse.redirect(new URL('/', request.url)))
   }
 
-  return supabaseResponse
+  return withCsp(supabaseResponse)
 }
 
 // manifest.webmanifest is excluded because browsers fetch it without cookies
@@ -161,8 +200,11 @@ export async function proxy(request: NextRequest) {
 // a redirect on the service worker script fetch makes registration fail.
 // robots.txt (N64): crawlers fetch it without cookies, and a redirect to the
 // /login HTML would leave them with no rules at all.
+// Images are excluded by exact name (public/ and the metadata icons in
+// src/app), never by extension: a page URL such as /claim/<x>.png must still
+// get the nonce and the session check. A new static image needs an entry here.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico$|manifest\\.webmanifest$|sw\\.js$|robots\\.txt$|(?:icon-192|icon-512|icon-maskable-512|apple-icon)\\.png$|icon\\.svg$).*)',
   ],
 }
