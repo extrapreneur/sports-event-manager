@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import type { StageInput } from '../actions'
 import StageModal from './stage-modal'
@@ -14,7 +14,10 @@ import { useLanguage } from '@/components/i18n-provider'
 
 interface Props {
   stages: StageInput[]
-  onChange: (stages: StageInput[]) => void
+  // Persists the whole list; resolves false when the save failed (the caller
+  // has already told the admin why). The modal or confirm dialog stays open
+  // until it resolves true, so a failed save loses nothing that was typed.
+  onChange: (stages: StageInput[]) => Promise<boolean>
   guideHref: string
 }
 
@@ -72,6 +75,7 @@ export default function StageList({ stages, onChange, guideHref }: Props) {
   const [deleteTarget, setDeleteTarget] = useState<number | null>(null)
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [showStageHelp, setShowStageHelp] = useState(false)
+  const [isPersisting, startPersist] = useTransition()
   const isModalOpen = modalTarget.index !== null || modalTarget.index === -1
 
   const effectiveStages = sortStagesByStartTime(stages.length > 0 ? stages : DEFAULT_STAGES)
@@ -103,8 +107,9 @@ export default function StageList({ stages, onChange, guideHref }: Props) {
         i === modalTarget.index ? { ...updated, position: i } : s
       )
     }
-    onChange(sortStagesByStartTime(newStages))
-    setModalTarget({ index: null })
+    startPersist(async () => {
+      if (await onChange(sortStagesByStartTime(newStages))) setModalTarget({ index: null })
+    })
   }
 
   function handleDelete(index: number) {
@@ -118,11 +123,13 @@ export default function StageList({ stages, onChange, guideHref }: Props) {
     const newStages = effectiveStages
       .filter((_, i) => i !== deleteTarget)
       .map((s, i) => ({ ...s, position: i }))
-    setDeleteTarget(null)
-    onChange(newStages)
+    startPersist(async () => {
+      if (await onChange(newStages)) setDeleteTarget(null)
+    })
   }
 
   function closeModal() {
+    if (isPersisting) return
     setModalTarget({ index: null })
   }
 
@@ -331,7 +338,12 @@ export default function StageList({ stages, onChange, guideHref }: Props) {
 
       {/* Modal */}
       {isModalOpen && (
-        <StageModal stage={editingStage} onSave={handleModalSave} onClose={closeModal} />
+        <StageModal
+          stage={editingStage}
+          onSave={handleModalSave}
+          onClose={closeModal}
+          isSaving={isPersisting}
+        />
       )}
 
       <ConfirmDialog
@@ -340,8 +352,11 @@ export default function StageList({ stages, onChange, guideHref }: Props) {
         body={t('eventConfig.deleteStageConfirm')}
         cancelLabel={t('actions.cancel', { ns: 'common' })}
         confirmLabel={t('actions.delete', { ns: 'common' })}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => {
+          if (!isPersisting) setDeleteTarget(null)
+        }}
         onConfirm={confirmDelete}
+        isPending={isPersisting}
         destructive
       />
     </>

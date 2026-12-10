@@ -1,6 +1,51 @@
 import type { StageInput } from './actions'
 import { dateLocaleFor } from '@/lib/i18n/date-locale'
 
+// One event_stages row as the database returns it (the page's cached RPC and
+// a plain select give the same shape).
+export interface StageRow {
+  id: string
+  name: string
+  stage_type: string
+  race_type: string
+  start_time: string | null
+  end_time: string | null
+  venue: string | null
+  results_url: string | null
+  position: number
+}
+
+export interface DistanceRow {
+  label: string
+  position: number
+  stage_id: string | null
+}
+
+// DB rows -> the form's StageInput. Shared by the page's initial load and
+// saveEventStages' read-back, so a stage the admin just saved comes back in
+// exactly the shape the page would have rendered after a reload.
+// Times are sliced to 'YYYY-MM-DDTHH:mm' (wall-clock UTC, the shape the
+// stage modal's picker edits).
+export function toStageInputs(stages: StageRow[], distances: DistanceRow[]): StageInput[] {
+  const distancesByStageId: Record<string, { label: string; position: number }[]> = {}
+  for (const d of distances) {
+    if (!d.stage_id) continue
+    ;(distancesByStageId[d.stage_id] ??= []).push({ label: d.label, position: d.position })
+  }
+  return stages.map((s) => ({
+    id: s.id,
+    name: s.name,
+    stage_type: s.stage_type as 'race' | 'non_race',
+    race_type: s.race_type as 'distance' | 'time',
+    start_time: s.start_time ? s.start_time.slice(0, 16) : null,
+    end_time: s.end_time ? s.end_time.slice(0, 16) : null,
+    venue: s.venue ?? '',
+    results_url: s.results_url ?? null,
+    position: s.position,
+    distances: (distancesByStageId[s.id] ?? []).sort((a, b) => a.position - b.position),
+  }))
+}
+
 // Slice the date portion directly from the datetime-local string ('YYYY-MM-DDTHH:mm')
 // to avoid Date constructor interpreting it as local time and shifting the date.
 export function derivedDateRange(stageList: StageInput[], language?: string): string | null {

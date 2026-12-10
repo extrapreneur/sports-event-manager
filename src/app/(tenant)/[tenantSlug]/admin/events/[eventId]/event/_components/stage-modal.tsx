@@ -44,6 +44,8 @@ interface Props {
   stage: StageInput | null
   onSave: (stage: StageInput) => void
   onClose: () => void
+  // The stage is being written (B51): the modal stays open until it lands.
+  isSaving?: boolean
 }
 
 const emptyStage = (): StageInput => ({
@@ -58,7 +60,7 @@ const emptyStage = (): StageInput => ({
   distances: [],
 })
 
-export default function StageModal({ stage, onSave, onClose }: Props) {
+export default function StageModal({ stage, onSave, onClose, isSaving = false }: Props) {
   const { t } = useTranslation('admin')
   const isAdd = stage === null
 
@@ -91,6 +93,7 @@ export default function StageModal({ stage, onSave, onClose }: Props) {
   }
 
   function handleSave() {
+    if (isSaving) return
     const result = validate()
     if (!result.ok) return
     const distances = distancesText
@@ -261,10 +264,10 @@ export default function StageModal({ stage, onSave, onClose }: Props) {
             </ModalBody>
 
             <ModalFooter>
-              <Button variant="light" onPress={onModalClose}>
+              <Button variant="light" onPress={onModalClose} isDisabled={isSaving}>
                 {t('eventConfig.cancel')}
               </Button>
-              <Button type="submit" color="primary">
+              <Button type="submit" color="primary" isLoading={isSaving}>
                 {t('eventConfig.saveStage')}
               </Button>
             </ModalFooter>
