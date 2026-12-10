@@ -24,6 +24,7 @@ import { SchedulingWarningLegend } from './scheduling-legend'
 import { SchedulingPrintStyles, SchedulingPrintHeader } from './scheduling-print-chrome'
 import { SchedulingToolbar } from './scheduling-toolbar'
 import { ConflictBanners } from './conflict-banners'
+import type { DayConflictSummary } from '@/lib/scheduling/stage-conflicts'
 import { PersonDragPicker } from './person-drag-picker'
 import { TimeOffPopup } from './time-off-popup'
 import { useTimeOffPopup } from './use-time-off-popup'
@@ -73,6 +74,8 @@ interface Props {
   /** N72: the selected stage's tasks, shown in a block below the grid. */
   taskCount?: number
   overdueTaskCount?: number
+  /** N90: conflict counts for the stage's other days, from the server. */
+  otherDayConflicts?: DayConflictSummary[]
 }
 
 // A per-viewer convenience: remembered in this browser only, and the grid
@@ -94,6 +97,7 @@ export function SchedulingGrid({
   initialSelectedStageId,
   taskCount = 0,
   overdueTaskCount = 0,
+  otherDayConflicts = [],
 }: Props) {
   const { t } = useTranslation('admin')
   const language = useLanguage()
@@ -128,6 +132,22 @@ export function SchedulingGrid({
     } catch {
       // Storage blocked: the choice lasts for this page only.
     }
+  }
+
+  // A conflict banner's "Open the … view": switch to the view that marks the
+  // conflict, and unfold the grid if it was folded away — otherwise the
+  // switch would happen out of sight.
+  function showView(next: SchedulingView) {
+    setView(next)
+    if (!gridOpen) toggleGridOpen()
+  }
+
+  // N90: from the "other days" banner — go to that day, and to the view that
+  // marks its conflicts when they all point to the same one.
+  function goToConflictDay(day: string, nextView: SchedulingView | null) {
+    if (nextView) showView(nextView)
+    else if (!gridOpen) toggleGridOpen()
+    changeDay(day)
   }
   const [selectedDay, setSelectedDay] = useState<string>(initialSelectedDay)
 
@@ -633,6 +653,14 @@ export function SchedulingGrid({
         doubleBookedCount={doubleBookedCount}
         doubleBookedDetails={doubleBookedDetails}
         unavailableDetails={unavailableDetails}
+        view={view}
+        gridOpen={gridOpen}
+        onShowView={showView}
+        // Filtered here as well as on the server: changeDay moves selectedDay
+        // at once, while the server's list for the new day arrives a beat
+        // later, and the day just opened must not list itself as "another".
+        otherDayConflicts={otherDayConflicts.filter((d) => d.day !== selectedDay)}
+        onGoToDay={goToConflictDay}
       />
 
       <div className="no-print mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
