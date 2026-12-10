@@ -121,11 +121,15 @@
         },
         "workArea": {
           "term": "Arbetsområde",
-          "description": "En plats eller uppgift som funktionärer bemannar, till exempel en depå, tidtagning eller sociala medier."
+          "description": "En plats eller funktion som funktionärer bemannar, till exempel en depå, tidtagning eller sociala medier."
         },
         "official": {
           "term": "Funktionär",
           "description": "Bjuds in via SMS och kan planeras in när personen har bekräftat."
+        },
+        "task": {
+          "term": "Uppgift",
+          "description": "Något att göra inom en etapp som inte är ett pass, till exempel att beställa nummerlappar. Den har en deadline, och funktionärerna den tilldelas ser den i Mitt schema och bockar av den."
         },
         "published": {
           "term": "Publicerat",

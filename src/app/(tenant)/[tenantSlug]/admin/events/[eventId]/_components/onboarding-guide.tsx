@@ -40,6 +40,7 @@ const GLOSSARY_TERMS = [
   'granularity',
   'workArea',
   'official',
+  'task',
   'published',
 ] as const
 

@@ -121,11 +121,15 @@
         },
         "workArea": {
           "term": "Work area",
-          "description": "A place or task staffed by officials, such as an aid station, timing, or social media."
+          "description": "A place or function staffed by officials, such as an aid station, timing, or social media."
         },
         "official": {
           "term": "Official",
           "description": "Invited by SMS and schedulable after confirming."
+        },
+        "task": {
+          "term": "Task",
+          "description": "A to-do tied to a stage that is not a shift, such as ordering bibs. It has a deadline, and the officials it is assigned to see it in My schedule and tick it off."
         },
         "published": {
           "term": "Published",
