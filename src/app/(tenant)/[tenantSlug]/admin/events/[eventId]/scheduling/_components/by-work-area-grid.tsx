@@ -12,6 +12,7 @@ import {
   workAreaBorderColor,
   workAreaColorMap,
   workAreaDotColor,
+  workAreaTint,
 } from '@/lib/theme/work-area-colors'
 import { STRIPED_UNAVAILABLE_STYLE, getOverflowBySlot, runEdgeClasses } from './grid-helpers'
 import type { WorkstationData, OfficialData, LocalAssignment } from './scheduling-types'
@@ -268,12 +269,19 @@ export function ByWorkAreaGrid({
                           style={pinStyle}
                         >
                           <div
-                            className={`flex w-full h-10 flex-col items-center justify-center rounded-md border px-2 text-xs font-medium text-center ${
+                            // An empty slot has no box at all, just its count:
+                            // most of a grid is empty, and a box around every
+                            // one buried the filled cells in a lattice of
+                            // outlines. Transparent rather than no border, so
+                            // every cell keeps the same geometry. The count
+                            // stays ink-label (not ink-faint) to keep AA
+                            // contrast; the lighter weight is what quiets it.
+                            className={`flex w-full h-10 flex-col items-center justify-center rounded-md border px-2 text-xs text-center ${
                               isOver
-                                ? 'bg-orange-50 border-orange-200 text-orange-700'
+                                ? 'bg-orange-50 border-orange-200 font-medium text-orange-700'
                                 : count === 0
-                                  ? 'border-edge bg-white text-ink-label'
-                                  : ''
+                                  ? 'border-transparent font-normal text-ink-label'
+                                  : 'font-medium'
                             }`}
                             // A filled cell takes its work area's colour, with a
                             // softened border rather than the full-strength hue —
@@ -370,13 +378,18 @@ export function ByWorkAreaGrid({
                                   // The assigned-person cell carries the same
                                   // work-area colour as the summary row above it,
                                   // so a glance down a column reads as one area.
-                                  // White ground keeps the name legible; the hue
-                                  // lives in the border and the text.
+                                  // A light tint of it, with no visible border —
+                                  // the same fill-not-frame treatment as the
+                                  // official's own schedule cards. The tint is
+                                  // lighter than the summary cell's full pastel,
+                                  // which keeps the summary row reading as the
+                                  // total and the names as its parts; the
+                                  // palette's fg only gains contrast against it.
                                   style={{
-                                    borderColor: workAreaBorderColor(color),
+                                    backgroundColor: workAreaTint(color),
                                     color: color.fg,
                                   }}
-                                  className={`w-full h-10 truncate rounded-md border bg-white px-2 text-center text-xs transition-colors hover:brightness-95 ${inDragRange ? 'ring-2 ring-tenant-primary' : ''}`}
+                                  className={`w-full h-10 truncate rounded-md border border-transparent px-2 text-center text-xs transition-colors hover:brightness-95 ${inDragRange ? 'ring-2 ring-tenant-primary' : ''}`}
                                 >
                                   {knownName ? (
                                     shortName(officialName)
