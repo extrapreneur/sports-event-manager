@@ -63,7 +63,14 @@ describe('SystemAdminPage', () => {
 
   it('queries tenants ordered by newest first and passes them to TenantList', async () => {
     const tenants = [
-      { id: 't-1', name: 'Viadal', slug: 'viadal', is_active: true, tier: 'standard' },
+      {
+        id: 't-1',
+        name: 'Viadal',
+        slug: 'viadal',
+        is_active: true,
+        tier: 'standard',
+        sms_period_start: '2026-01-01',
+      },
     ]
     const tenantsBuilder = chain({ data: tenants })
     const fromMock = vi.fn().mockReturnValue(tenantsBuilder)
@@ -72,7 +79,9 @@ describe('SystemAdminPage', () => {
     const result = await SystemAdminPage()
 
     expect(fromMock).toHaveBeenCalledWith('tenants')
-    expect(tenantsBuilder.select).toHaveBeenCalledWith('id, name, slug, is_active, tier')
+    expect(tenantsBuilder.select).toHaveBeenCalledWith(
+      'id, name, slug, is_active, tier, sms_period_start'
+    )
     expect(tenantsBuilder.order).toHaveBeenCalledWith('created_at', { ascending: false })
     expect(result.props.tenants).toEqual(tenants)
   })
@@ -96,6 +105,7 @@ describe('SystemAdminPage', () => {
       slug: `tenant-${i}`,
       is_active: true,
       tier: 'standard',
+      sms_period_start: '2026-01-01',
     }))
     const tenantsBuilder = chain({ data: overflow })
     const fromMock = vi.fn().mockReturnValue(tenantsBuilder)
@@ -114,6 +124,7 @@ describe('SystemAdminPage', () => {
       slug: `tenant-${i}`,
       is_active: true,
       tier: 'standard',
+      sms_period_start: '2026-01-01',
     }))
     const tenantsBuilder = chain({ data: atCeiling })
     const fromMock = vi.fn().mockReturnValue(tenantsBuilder)

@@ -26,9 +26,9 @@ interface Call {
 function fakeService(opts: {
   warned?: string[]
   warnedError?: unknown
-  tenants?: { id: string; name: string; tier: string }[]
+  tenants?: { id: string; name: string; tier: string; sms_period_start: string }[]
   /** sms_usage rows, as cap.ts reads them. */
-  usage?: { tenant_id: string; segments: number; status: string }[]
+  usage?: { tenant_id: string; segments: number; status: string; created_at: string }[]
   claimError?: { code?: string; message?: string } | null
   roles?: { user_id: string }[]
   phones?: Record<string, string | null>
@@ -40,7 +40,10 @@ function fakeService(opts: {
       case 'sms_cap_warnings.select':
         return opts.warnedError
           ? { data: null, error: opts.warnedError }
-          : { data: (opts.warned ?? []).map((tenant_id) => ({ tenant_id })), error: null }
+          : {
+              data: (opts.warned ?? []).map((tenant_id) => ({ tenant_id, month: '2026-10-01' })),
+              error: null,
+            }
       case 'sms_cap_warnings.insert':
         return { error: opts.claimError ?? null }
       case 'tenants.select':
@@ -91,16 +94,22 @@ function fakeClient(create = vi.fn().mockResolvedValue({ numSegments: '1' })) {
   return { client: { messages: { create } } as never, create }
 }
 
-// 2026-10-15 — mid-month, so the month key is 2026-10-01.
+// The tenant's subscription year starts on 1 October, so on 2026-10-15 the
+// period key (sms_cap_warnings.month) is 2026-10-01.
 const NOW = new Date('2026-10-15T12:00:00Z')
 
-const STANDARD = { id: 't1', name: 'Viadal', tier: 'standard' } // cap 100
+// Standard: 150 SMS a year, so the 90% warning is at 135.
+const STANDARD = { id: 't1', name: 'Viadal', tier: 'standard', sms_period_start: '2025-10-01' }
 const usageRows = (tenantId: string, segments: number) =>
-  Array.from({ length: segments }, () => ({ tenant_id: tenantId, segments: 1, status: 'sent' }))
+  Array.from({ length: segments }, () => ({
+    tenant_id: tenantId,
+    segments: 1,
+    status: 'sent',
+    created_at: '2026-10-10T08:00:00+00:00',
+  }))
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // One SEK per segment, so usage rows read directly as kronor.
   vi.stubEnv('SMS_COST_PER_SEGMENT', '1')
 })
 
@@ -109,28 +118,40 @@ afterEach(() => {
 })
 
 describe('isAtWarningThreshold', () => {
-  it('is true from 90% of the cap', () => {
-    expect(isAtWarningThreshold(89.99, 100)).toBe(false)
-    expect(isAtWarningThreshold(90, 100)).toBe(true)
-    expect(isAtWarningThreshold(150, 100)).toBe(true)
+  it('is true from 90% of the allowance', () => {
+    expect(isAtWarningThreshold(134, 150)).toBe(false)
+    expect(isAtWarningThreshold(135, 150)).toBe(true)
+    expect(isAtWarningThreshold(200, 150)).toBe(true)
   })
 
-  it('is never true without a cap', () => {
+  it('is never true without an allowance', () => {
     expect(isAtWarningThreshold(0, 0)).toBe(false)
     expect(isAtWarningThreshold(50, 0)).toBe(false)
   })
 })
 
 describe('capWarningBody', () => {
-  it('names the tenant, the share and the amounts', () => {
-    expect(capWarningBody({ tenantName: 'Viadal', spentAmount: 272.4, capAmount: 300 })).toBe(
-      'Sports Event Manager: Viadal has used 90% of its monthly SMS limit (272 of 300 SEK). ' +
-        'At 100%, announcements and invites stop until next month.'
+  it('names the tenant, the share, the count and when sending resumes', () => {
+    expect(
+      capWarningBody({
+        tenantName: 'Viadal',
+        used: 2712,
+        allowance: 3000,
+        periodEnd: '2027-10-01T00:00:00.000Z',
+      })
+    ).toBe(
+      'Sports Event Manager: Viadal has used 90% of its yearly SMS allowance (2712 of 3000 SMS). ' +
+        'At 100%, announcements and invites stop until 2027-10-01.'
     )
   })
 
   it('stays within one GSM-7 segment for a typical tenant name', () => {
-    const body = capWarningBody({ tenantName: 'Viadal', spentAmount: 95, capAmount: 100 })
+    const body = capWarningBody({
+      tenantName: 'Viadal',
+      used: 2950,
+      allowance: 3000,
+      periodEnd: '2027-10-01T00:00:00.000Z',
+    })
     // ASCII only: anything else risks UCS-2 and a 70-character segment.
     expect(body).toMatch(/^[\x20-\x7e]*$/)
     expect(body.length).toBeLessThanOrEqual(160)
@@ -141,7 +162,7 @@ describe('sendSmsCapWarnings', () => {
   it('texts every tenant admin and system admin once a tenant reaches 90%', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 90),
+      usage: usageRows('t1', 135),
       roles: [{ user_id: 'tenant-admin' }, { user_id: 'sys-admin' }],
       phones: { 'tenant-admin': '46701111111', 'sys-admin': '46702222222' },
     })
@@ -161,7 +182,7 @@ describe('sendSmsCapWarnings', () => {
     )
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ to: '+46702222222' }))
 
-    // Rule 3: claimed for this tenant and month before sending.
+    // Rule 3: claimed for this tenant and period before sending.
     const claim = calls.find((c) => c.table === 'sms_cap_warnings' && c.op === 'insert')
     expect(claim?.args[0]).toEqual({ tenant_id: 't1', month: '2026-10-01' })
 
@@ -180,7 +201,7 @@ describe('sendSmsCapWarnings', () => {
   it('does not warn a tenant below 90%', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 89),
+      usage: usageRows('t1', 134),
     })
     const { client, create } = fakeClient()
 
@@ -189,11 +210,11 @@ describe('sendSmsCapWarnings', () => {
     expect(calls.some((c) => c.op === 'insert')).toBe(false)
   })
 
-  it('does not warn a tenant already warned this month, nor read its usage', async () => {
+  it('does not warn a tenant already warned this period, nor read its usage', async () => {
     const { service, calls } = fakeService({
       warned: ['t1'],
       tenants: [STANDARD],
-      usage: usageRows('t1', 99),
+      usage: usageRows('t1', 149),
     })
     const { client, create } = fakeClient()
 
@@ -202,14 +223,33 @@ describe('sendSmsCapWarnings', () => {
     expect(create).not.toHaveBeenCalled()
     expect(calls.some((c) => c.table === 'sms_usage')).toBe(false)
     const warnedRead = calls.find((c) => c.table === 'sms_cap_warnings' && c.op === 'select')
-    expect(warnedRead?.filters).toContainEqual(['eq', ['month', '2026-10-01']])
+    expect(warnedRead?.filters).toContainEqual(['gte', ['month', '2026-10-01']])
   })
 
-  // Rule 4: the cap stops announcements and invites, never this.
-  it('still warns a tenant already past its cap', async () => {
+  // N88: each tenant's period has its own key. A row from the tenant's
+  // PREVIOUS period (or N32's calendar-month rows, before N88) is not "warned
+  // this period".
+  it('warns again in a new period even when an older row exists', async () => {
+    const { service } = fakeService({
+      warned: ['t1'],
+      tenants: [{ ...STANDARD, sms_period_start: '2025-10-05' }],
+      usage: usageRows('t1', 140),
+      roles: [{ user_id: 'a' }],
+      phones: { a: '46701111111' },
+    })
+    const { client, create } = fakeClient()
+
+    // The stub's warned row is keyed 2026-10-01; this tenant's period now
+    // starts 2026-10-05.
+    expect(await sendSmsCapWarnings({ service, client, fromNumber: '+1', now: NOW })).toBe(1)
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  // Rule 4: the allowance stops announcements and invites, never this.
+  it('still warns a tenant already past its allowance', async () => {
     const { service } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 140),
+      usage: usageRows('t1', 200),
       roles: [{ user_id: 'a' }],
       phones: { a: '46701111111' },
     })
@@ -220,11 +260,11 @@ describe('sendSmsCapWarnings', () => {
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  // Rule 5: the warning is not tenant spend.
+  // Rule 5: the warning does not count toward the allowance.
   it('never records the warning in sms_usage', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       roles: [{ user_id: 'a' }],
       phones: { a: '46701111111' },
     })
@@ -238,7 +278,7 @@ describe('sendSmsCapWarnings', () => {
   it('never reads officials, so sms_opt_out cannot exclude an admin', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       roles: [{ user_id: 'a' }],
       phones: { a: '46701111111' },
     })
@@ -251,7 +291,7 @@ describe('sendSmsCapWarnings', () => {
   it('sends one SMS per person even when they hold several admin rows', async () => {
     const { service, getUserById } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       roles: [{ user_id: 'a' }, { user_id: 'a' }, { user_id: 'b' }],
       phones: { a: '46701111111', b: '46702222222' },
     })
@@ -266,7 +306,7 @@ describe('sendSmsCapWarnings', () => {
   it('skips the send when another tick already claimed the tenant', async () => {
     const { service } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       claimError: { code: '23505', message: 'duplicate key' },
       roles: [{ user_id: 'a' }],
       phones: { a: '46701111111' },
@@ -280,7 +320,7 @@ describe('sendSmsCapWarnings', () => {
   it('releases the claim when every send failed, so the next tick retries', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       roles: [{ user_id: 'a' }],
       phones: { a: '46701111111' },
     })
@@ -298,7 +338,7 @@ describe('sendSmsCapWarnings', () => {
   it('keeps the claim when some sends succeeded', async () => {
     const { service, calls } = fakeService({
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
       roles: [{ user_id: 'a' }, { user_id: 'b' }],
       phones: { a: '46701111111', b: '46702222222' },
     })
@@ -323,13 +363,13 @@ describe('sendSmsCapWarnings', () => {
     const { service, calls } = fakeService({
       warnedError: { message: 'boom' },
       tenants: [STANDARD],
-      usage: usageRows('t1', 95),
+      usage: usageRows('t1', 140),
     })
     const { client, create } = fakeClient()
 
     expect(await sendSmsCapWarnings({ service, client, fromNumber: '+1', now: NOW })).toBe(0)
     expect(create).not.toHaveBeenCalled()
-    expect(calls.some((c) => c.table === 'tenants')).toBe(false)
+    expect(calls.some((c) => c.table === 'sms_usage')).toBe(false)
   })
 
   it('never throws, so the worker tick survives a broken client', async () => {

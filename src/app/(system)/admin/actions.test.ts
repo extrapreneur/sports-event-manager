@@ -4,6 +4,7 @@ import {
   setTenantActive,
   setTenantTier,
   setTenantSmsSenderId,
+  setTenantSmsPeriodStart,
   grantSystemAdmin,
   revokeSystemAdmin,
   updateOwnSystemAdminName,
@@ -447,6 +448,71 @@ describe('setTenantSmsSenderId (N13)', () => {
     const result = await setTenantSmsSenderId(TENANT_ID, 'Viadal')
 
     expect(result).toEqual({ error: 'Failed to update the SMS sender' })
+    expect(logAuditEvent).not.toHaveBeenCalled()
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('setTenantSmsPeriodStart (N88)', () => {
+  // Derived, not literal: a fixed date stops being "today or earlier" or
+  // "in the future" on its own as the calendar moves.
+  const today = new Date().toISOString().slice(0, 10)
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+  it('saves the date, audits it and revalidates the tenant page', async () => {
+    const fromMock = vi.fn()
+    mockAuthedSystemAdmin(fromMock)
+    const updateBuilder = chain({ error: null })
+    fromMock.mockReturnValueOnce(updateBuilder)
+
+    const result = await setTenantSmsPeriodStart(TENANT_ID, today)
+
+    expect(result).toEqual({})
+    expect(fromMock).toHaveBeenCalledWith('tenants')
+    expect(updateBuilder.update).toHaveBeenCalledWith({ sms_period_start: today })
+    expect(updateBuilder.eq).toHaveBeenCalledWith('id', TENANT_ID)
+    expect(revalidatePath).toHaveBeenCalledWith('/admin/' + TENANT_ID)
+    expect(logAuditEvent).toHaveBeenCalledWith({
+      tenantId: TENANT_ID,
+      actorUserId: 'admin-1',
+      actorRole: 'system_admin',
+      action: 'tenant_sms_period_changed',
+      targetType: 'tenant',
+      targetId: TENANT_ID,
+      detail: { smsPeriodStart: today },
+    })
+  })
+
+  // A future anchor would make the period count usage from before it.
+  it('rejects a date in the future, without writing', async () => {
+    const fromMock = vi.fn()
+    mockAuthedSystemAdmin(fromMock)
+
+    const result = await setTenantSmsPeriodStart(TENANT_ID, tomorrow)
+
+    expect(result.error).toBeDefined()
+    expect(fromMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['2026-02-30', '2026-12-09T00:00:00Z', ''])(
+    'rejects %j, which is not a calendar date',
+    async (bad) => {
+      const fromMock = vi.fn()
+      mockAuthedSystemAdmin(fromMock)
+
+      expect((await setTenantSmsPeriodStart(TENANT_ID, bad)).error).toBeDefined()
+      expect(fromMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('returns an error and skips the audit when the update fails', async () => {
+    const fromMock = vi.fn()
+    mockAuthedSystemAdmin(fromMock)
+    fromMock.mockReturnValueOnce(chain({ error: { message: 'db is down' } }))
+
+    const result = await setTenantSmsPeriodStart(TENANT_ID, today)
+
+    expect(result).toEqual({ error: 'Failed to update the start of the subscription year' })
     expect(logAuditEvent).not.toHaveBeenCalled()
     expect(revalidatePath).not.toHaveBeenCalled()
   })

@@ -247,11 +247,11 @@ export async function POST(request: NextRequest) {
   // Server Action.
   revalidateTag(adminDashboardCacheTag(tenantId), { expire: 0 })
 
-  // `tier` for the N24 spending cap below; `name` for the SMS copy;
+  // `tier` and `sms_period_start` for the N24/N88 SMS allowance below; `name` for the SMS copy;
   // `sms_sender_id` (with `tier`) for N13's sender.
   const { data: tenant, error: tenantError } = await supabase
     .from('tenants')
-    .select('name, tier, sms_sender_id')
+    .select('name, tier, sms_sender_id, sms_period_start')
     .eq('id', tenantId)
     .single()
 
@@ -320,7 +320,7 @@ export async function POST(request: NextRequest) {
     url: inviteUrl ?? '',
   })
 
-  // N24: the tenant's monthly SMS spend cap.
+  // N24/N88: the tenant's SMS allowance for its subscription year.
   //
   // Checked before the send, and handled with a branch rather than by throwing
   // into the catch below: a capped send is NOT a failed send. It never reached
@@ -333,13 +333,14 @@ export async function POST(request: NextRequest) {
     service,
     tenantId,
     tier: tenant?.tier ?? '',
+    periodStart: tenant?.sms_period_start ?? null,
     op: 'POST /api/officials',
   })
 
   // The row is already committed at this point. A failed send must not be reported as a
   // failed create, or the admin retries and we accumulate duplicate invited officials.
   // The row stays `invited`, which is exactly the state the resend endpoint accepts —
-  // so a capped invite can simply be resent once the month rolls over.
+  // so a capped invite can simply be resent once the next period starts.
   let smsSent = true
 
   if (!inviteUrl) {
@@ -366,11 +367,8 @@ export async function POST(request: NextRequest) {
     // same as the Twilio-failure path below.
     await releaseInviteRateLimit(tenantId, stripE164Plus(phone))
     logger.warn(
-      `Invite SMS blocked by N24 monthly cap: tenant=${tenantId} ` +
-        `spent=${capStatus.spentAmount} cap=${capStatus.capAmount}` +
-        (capStatus.usingFallbackRate
-          ? ' (built-in per-segment rate, SMS_COST_PER_SEGMENT unset)'
-          : '')
+      `Invite SMS blocked by N88 SMS allowance: tenant=${tenantId} ` +
+        `used=${capStatus.used} allowance=${capStatus.allowance}`
     )
   } else {
     // The client is constructed inside the try on purpose: twilio() throws synchronously

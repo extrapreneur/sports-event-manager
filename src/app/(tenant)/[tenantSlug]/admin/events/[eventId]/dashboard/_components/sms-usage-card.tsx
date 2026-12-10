@@ -4,7 +4,12 @@ import { Chip } from '@/components/ui/chip'
 import { SectionCard } from './section-card'
 
 /**
- * This month's SMS spend against the tenant's cap (N24).
+ * This subscription year's SMS against the tenant's allowance (N24, N88).
+ *
+ * A count of SMS, never money: since N88 the tenant admin is sold a number of
+ * SMS per tier, so that is what the card shows ("120 of 1 000 SMS"). The unit
+ * note says what one SMS is — 160 characters, so a long message counts as
+ * several — and when the count restarts.
  *
  * Deliberately the quietest card on the dashboard while there is nothing to
  * act on. A normal event spends around a sixth of its allowance, so for most
@@ -24,25 +29,20 @@ import { SectionCard } from './section-card'
 
 interface SmsUsageCardProps {
   title: string
-  /** SEK spent this calendar month. */
-  spentAmount: number
-  /** The tier's monthly allowance in SEK. */
-  capAmount: number
-  /** spentAmount / capAmount, already clamped to 1 by the cap reader. */
+  /** used / allowance, already clamped to 1 by the cap reader. */
   fraction: number
   /** True once sending is actually blocked. */
   exceeded: boolean
-  /** Formatted "56 kr of 300 kr" — built server-side so currency and number
-   *  formatting follow the viewer's locale rather than being assembled here. */
+  /** Formatted "120 of 1 000 SMS" — built server-side so number formatting
+   *  follows the viewer's locale rather than being assembled here. */
   amountLabel: string
   okLabel: string
   approachingLabel: string
   reachedLabel: string
   /** Shown only when sending has stopped. Explains the consequence. */
   blockedExplanation: string
-  /** Shown when the figures rest on the built-in rate rather than a
-   *  configured one. Omitted entirely otherwise — see cost.ts. */
-  estimateNote?: string
+  /** What one SMS is and when the count restarts. Always shown. */
+  unitNote: string
 }
 
 /** The point at which the bar and an amber chip appear. */
@@ -50,8 +50,6 @@ const APPROACHING = 0.8
 
 export function SmsUsageCard({
   title,
-  spentAmount: _spentAmount,
-  capAmount: _capAmount,
   fraction,
   exceeded,
   amountLabel,
@@ -59,7 +57,7 @@ export function SmsUsageCard({
   approachingLabel,
   reachedLabel,
   blockedExplanation,
-  estimateNote,
+  unitNote,
 }: SmsUsageCardProps) {
   const approaching = !exceeded && fraction >= APPROACHING
   const showBar = approaching || exceeded
@@ -103,7 +101,7 @@ export function SmsUsageCard({
 
       {exceeded && <p className="mt-3 text-[13px] text-ink">{blockedExplanation}</p>}
 
-      {estimateNote && <p className="mt-2 text-[12px] text-ink-muted">{estimateNote}</p>}
+      <p className="mt-2 text-[12px] text-ink-muted">{unitNote}</p>
     </SectionCard>
   )
 }

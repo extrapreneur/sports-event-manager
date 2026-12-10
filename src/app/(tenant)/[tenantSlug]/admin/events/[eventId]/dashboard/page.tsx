@@ -15,8 +15,8 @@ import { fetchClaimCounts } from '@/lib/participants/claim-status'
 import { SchedulingWarningsCard } from './_components/scheduling-warnings-card'
 import { SmsUsageCard } from './_components/sms-usage-card'
 import { AdminAreasGrid } from './_components/admin-areas-grid'
-import { formatMoney } from '@/lib/i18n/date-locale'
-import { readSmsCapStatus } from '@/lib/sms/cap'
+import { formatCount, formatDay } from '@/lib/i18n/date-locale'
+import { readSmsCapStatusForTenant } from '@/lib/sms/cap'
 import { adminEventPath } from '@/lib/events/paths'
 import { formatDateRange } from '@/lib/i18n/date-range'
 import {
@@ -62,7 +62,7 @@ export default async function DashboardPage({ params }: Props) {
     earliest_stage_id: earliestStageId,
   } = await getAdminDashboardCached(tenant.id, eventId)
 
-  // N24: this month's SMS spend against the tenant's cap.
+  // N24/N88: this subscription year's SMS against the tenant's allowance.
   //
   // Read OUTSIDE getAdminDashboardCached on purpose. That cache holds for 60
   // seconds, which is right for counts that only change when an admin edits
@@ -74,7 +74,10 @@ export default async function DashboardPage({ params }: Props) {
   // Returns null if usage can't be read; the card is then omitted rather than
   // shown with a figure nobody can stand behind. Sending is unaffected either
   // way — cap.ts fails open.
-  const smsCap = await readSmsCapStatus({
+  //
+  // ForTenant: getAdminTenant does not carry the SMS period start, and only
+  // this card needs it, so the reader fetches it alongside the usage.
+  const smsCap = await readSmsCapStatusForTenant({
     service: createSupabaseServiceClient(),
     tenantId: tenant.id,
     tier: tenant.tier,
@@ -229,19 +232,21 @@ export default async function DashboardPage({ params }: Props) {
         <div className="mb-5">
           <SmsUsageCard
             title={t('dashboard.smsUsage')}
-            spentAmount={smsCap.spentAmount}
-            capAmount={smsCap.capAmount}
             fraction={smsCap.fraction}
             exceeded={smsCap.exceeded}
             amountLabel={t('dashboard.smsUsageAmount', {
-              spent: formatMoney(smsCap.spentAmount, language),
-              cap: formatMoney(smsCap.capAmount, language),
+              used: formatCount(smsCap.used, language),
+              allowance: formatCount(smsCap.allowance, language),
             })}
             okLabel={t('dashboard.smsUsageOk')}
             approachingLabel={t('dashboard.smsUsageApproaching')}
             reachedLabel={t('dashboard.smsUsageReached')}
-            blockedExplanation={t('dashboard.smsUsageBlocked')}
-            estimateNote={smsCap.usingFallbackRate ? t('dashboard.smsUsageEstimated') : undefined}
+            blockedExplanation={t('dashboard.smsUsageBlocked', {
+              date: formatDay(smsCap.period.end, language),
+            })}
+            unitNote={t('dashboard.smsUsageUnit', {
+              date: formatDay(smsCap.period.end, language),
+            })}
           />
         </div>
       )}

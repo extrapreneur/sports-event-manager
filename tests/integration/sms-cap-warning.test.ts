@@ -9,7 +9,6 @@ import {
   cleanupTenant,
 } from './helpers'
 import { sendSmsCapWarnings } from '@/lib/sms/cap-warning'
-import { startOfMonthUtc } from '@/lib/sms/cost'
 
 /**
  * The N32 90% warning against a real database.
@@ -26,7 +25,9 @@ import { startOfMonthUtc } from '@/lib/sms/cost'
  */
 describe('SMS cap warning (N32)', () => {
   const TENANT_NAME = `CapWarn ${Date.now()}`
-  const month = startOfMonthUtc().slice(0, 10)
+  // A tenant created now gets today as sms_period_start (the column default),
+  // so its period — and the sms_cap_warnings key — starts today, UTC.
+  const month = new Date().toISOString().slice(0, 10)
 
   let tenant: { id: string }
   let tenantAdmin: { userId: string; phone: string }
@@ -47,17 +48,17 @@ describe('SMS cap warning (N32)', () => {
   const digits = (phone: string) => phone.replace(/^\+/, '')
 
   beforeAll(async () => {
-    // Standard: a 100 SEK cap.
+    // Standard: 150 SMS a year (N88).
     tenant = await createTenant(TENANT_NAME, 'standard')
     tenantAdmin = await createUserWithRole(tenant.id, 'tenant_admin')
     official = await createUserWithRole(tenant.id, 'official')
     systemAdmin = await createSystemAdmin()
     adminClient = await signInAsClient(tenantAdmin.phone, '000000')
 
-    // 90 segments at 1 SEK each (rate stubbed below) — exactly 90%.
+    // 135 segments — exactly 90%.
     const { error } = await serviceClient()
       .from('sms_usage')
-      .insert({ tenant_id: tenant.id, kind: 'announcement', status: 'sent', segments: 90 })
+      .insert({ tenant_id: tenant.id, kind: 'announcement', status: 'sent', segments: 135 })
     if (error) throw error
   })
 
@@ -105,7 +106,7 @@ describe('SMS cap warning (N32)', () => {
     })
   })
 
-  it('does not warn the same tenant again this month', async () => {
+  it('does not warn the same tenant again this period', async () => {
     await sendSmsCapWarnings({ service: serviceClient(), client, fromNumber: '+15550001111' })
 
     expect(recipientsForTenant()).toEqual([])
@@ -117,7 +118,7 @@ describe('SMS cap warning (N32)', () => {
       .select('segments')
       .eq('tenant_id', tenant.id)
 
-    expect(data).toEqual([{ segments: 90 }])
+    expect(data).toEqual([{ segments: 135 }])
   })
 
   it('is not readable by a signed-in tenant admin', async () => {
