@@ -58,7 +58,7 @@ export type SecurityHeaderInput = {
 }
 
 /** Enforced CSP when true, Content-Security-Policy-Report-Only when false. */
-export const enforceCsp = false
+export const enforceCsp = true
 
 export type Header = { key: string; value: string }
 

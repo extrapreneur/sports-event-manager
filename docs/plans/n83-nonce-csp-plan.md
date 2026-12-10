@@ -2,8 +2,9 @@
 
 **Card:** N83 "Nonce-based CSP: drop 'unsafe-inline' from script-src", work package
 v1.5 (artifact `0d4a329a-8d47-4153-ac2f-c57f236e2fea`, item `N83`). Follow-up to B33.
-**Status:** plan, not started. Written 2026-12-10 against `main` @ `b1ce68f`.
-**Branch:** `feat/N83-nonce-csp`. No DB change.
+**Status:** PR 1 (Report-Only) done and verified in prod 2026-12-10. PR 2 (enforce) in
+progress. Plan written 2026-12-10 against `main` @ `b1ce68f`.
+**Branches:** PR 1 `feat/N83-nonce-csp` (merged), PR 2 `feat/N83-enforce-csp`. No DB change.
 
 Drafted by the `plan` agent, then revised after two independent evals and a
 five-answer synthesis (2026-12-10). The revision moved nonce generation below the
@@ -205,15 +206,22 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
 
 **N83 ships as two separate PRs, each with its own branch, merge to `main` and prod
 deploy. PR 2 does not start until PR 1 is in prod.** "Dev" below is the dev
-_environment_ (deploy a branch to it with the dev deploy workflow), not a branch. Prod
-only deploys from `main` (Actions → Deploy to prod → Run workflow).
+_environment_, not a branch. Our flow: a merge to `main` deploys to dev automatically;
+prod is Actions → Deploy to prod → Run workflow on `main`. Branches are not deployed to
+dev, so the dev check happens after the merge, before the prod deploy.
+
+**The tournament link only works in prod.** Dev still points at the old tournament
+address (known, not caused by N83), so check the tournament link in prod only.
 
 **Why click-through instead of watching Sentry for days:** the app has no active users
 until the next race (Viadal 2027, August). CSP reports only come from page visits, so the
 only reports are from our own clicking. Check Sentry right after each click-through. (The
 card's done-criterion was changed to match; see §6.5.)
 
-### PR 1 — Report-Only (branch `feat/N83-nonce-csp`)
+### PR 1 — Report-Only (branch `feat/N83-nonce-csp`) — DONE 2026-12-10
+
+**Done 2026-12-10:** merged, click-through on dev and prod, Sentry clean. No CSP warnings
+in the console or Sentry; login, push and the tournament link (prod) work.
 
 The nonce policy is sent as Report-Only (`enforceCsp = false`). The old B33 policy stays
 enforced (§3.1). Nothing can break for users: the browser only reports. Next reads the
@@ -231,13 +239,12 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
    - [ ] `npm test`
 2. Review → `/fix` if needed.
 3. Push, open the PR, CI green.
-4. **Deploy the branch to dev** → click through, then check Sentry:
+4. **Merge PR 1 to `main`** (auto-deploys to dev).
+5. **Dev** → click through, then check Sentry:
    - real SMS login (Twilio does not run locally)
-   - tournament link: the tournament app loads **logged in** (ADR-0005 §7; the tournament
-     app does not run locally)
    - the same pages as the local click-through
-5. **Merge PR 1 to `main`.**
-6. **Deploy main to prod** → click through, then check Sentry.
+6. **Deploy main to prod** → click through, then check Sentry. Includes the tournament
+   link: the tournament app loads **logged in** (ADR-0005 §7; prod only, see above).
 
 ### PR 2 — Enforce (new branch, after PR 1 is in prod)
 
@@ -255,8 +262,8 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
    - an early return (`/api/health`): the static policy only
    - click through again.
 4. Review, push, open the PR, CI green.
-5. **Deploy the branch to dev** → click through, then check Sentry.
-6. **Merge PR 2 to `main`.**
+5. **Merge PR 2 to `main`** (auto-deploys to dev).
+6. **Dev** → click through, then check Sentry.
 7. **Deploy main to prod** → click through, then check Sentry → N83 done on the board.
 
 ## 6. Decisions
