@@ -58,12 +58,13 @@ Source for the mechanism: `node_modules/next/dist/docs/01-app/02-guides/content-
 
 ## 2. Design
 
-- The CSP moves from `next.config.ts` into `src/proxy.ts`. The proxy generates a nonce
-  per request, **after** its early returns, and sends the policy on every response that
-  can lead to HTML: the final pass-through, the 401 JSON and the two redirects. The early
-  returns get no CSP.
-- `next.config.ts` keeps the other five headers (nosniff, X-Frame-Options,
-  Referrer-Policy, Permissions-Policy, HSTS) on `/(.*)` as today.
+- The nonce policy is built in `src/proxy.ts`. The proxy generates a nonce per request,
+  **after** its early returns, and sends the policy on every response that can lead to
+  HTML: the final pass-through, the 401 JSON and the two redirects. The early returns get
+  no nonce policy.
+- `next.config.ts` keeps the static B33 policy plus the other five headers (nosniff,
+  X-Frame-Options, Referrer-Policy, Permissions-Policy, HSTS) on `/(.*)`. The static
+  policy is the fallback for everything the proxy's policy doesn't reach (§3.1).
 - New prod `script-src`: `'self' 'nonce-<n>' 'strict-dynamic'`. Dev adds `'unsafe-eval'`.
   `'unsafe-inline'` is gone from `script-src`.
 - `style-src` keeps `'unsafe-inline'` (out of scope, see §6.1).
@@ -85,8 +86,15 @@ Source for the mechanism: `node_modules/next/dist/docs/01-app/02-guides/content-
   posts stay enforced throughout the trial. (Changed during implementation, `a146e71`:
   the first version of this plan dropped it at once, which would have left prod with no
   enforced CSP during the trial. Documented at `headers.ts:19-24`.)
-- **The flip removes it.** The PR that sets `enforceCsp = true` must also stop
-  `buildSecurityHeaders` emitting the static CSP, leaving the five static headers only.
+- **The flip keeps it.** The PR that sets `enforceCsp = true` changes nothing else: the
+  static policy stays in `buildSecurityHeaders` as the fallback. In Next 16.4.6 a header
+  the proxy sets **replaces** a `next.config.ts` header of the same name, so after the
+  flip every page the proxy handles sends exactly one `Content-Security-Policy` (the nonce
+  one), and every response the proxy does not handle — the early returns (health, cron,
+  JWKS, engine officials, OTP/SMS, including not-found HTML under `/api/cron/`) and the
+  matcher-excluded files — keeps the static one. Removing it would leave those with no
+  CSP. (Corrected 2026-12-10 after `/review`: an earlier version of this plan said to
+  remove it, on the wrong assumption that both headers would be sent and intersect.)
   See §5, PR 2 step 2.
 - Rewrite three comment blocks that become false:
   - **lines 3-7** ("dependency-free", "evaluated at `next build`"): `buildCsp` now runs
@@ -131,6 +139,20 @@ breaks once enforced.
   `robots.txt` are already excluded (`src/proxy.matcher.test.ts`). They stop getting a
   CSP; see §6.4.
 
+**As built (`a146e71`, `ae5b24e`), where the code differs from the bullets above.** Line
+numbers above are from `b1ce68f`; in the built `proxy.ts` the helper is `passThrough()`
+(defined at :101, reassigned at :114 and inside `setAll` at :128) and `withCsp()` wraps
+:185, :187, :192 and :195.
+
+- **No `x-nonce` header.** Next reads the nonce from the forwarded CSP header and nothing
+  in `src/` reads `x-nonce`, so it was left out (`proxy.ts:103-105`). Add it back together
+  with its first reader (`next/script` or an inline script).
+- **The matcher changed.** Static images are now excluded **by exact name**
+  (`icon-192|icon-512|icon-maskable-512|apple-icon .png`, `icon.svg`), not by extension,
+  so a page URL such as `/claim/<x>.png` still gets the nonce and the session check
+  (`proxy.ts:198-209`). A new static image needs its own entry there, or it goes through
+  the proxy (session check, possible redirect to `/login`).
+
 ### 3.3 `next.config.ts`
 
 - Drop `enforceCsp: true` (line 22) from the `buildSecurityHeaders` call.
@@ -142,7 +164,8 @@ breaks once enforced.
 - `src/lib/security/headers.test.ts`: update for the nonce parameter. Prod: nonce and
   `'strict-dynamic'` present, no `'unsafe-inline'` in `script-src`. Dev: `'unsafe-eval'`.
   Keep the existing assertions (Sentry report-uri, Supabase origins,
-  upgrade-insecure-requests, no COOP). `buildSecurityHeaders` no longer emits a CSP.
+  upgrade-insecure-requests, no COOP). `buildSecurityHeaders` still emits the static
+  policy (§3.1); test `buildStaticCsp` in prod and in dev (`'unsafe-eval'` only in dev).
 - New proxy CSP tests (same pattern as `src/proxy.test.ts`, or a sibling file like
   `proxy.matcher.test.ts`):
   - a fresh nonce per request
@@ -221,13 +244,16 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
 1. **Before writing code:** force an unhandled error in a local prod build and inspect
    Next's built-in global-error HTML for inline `<script>` without a nonce (§6.3). Not done
    in PR 1. If it has one, that is a separate card first.
-2. New branch from `main`. Two changes, both in this one PR:
-   - set `enforceCsp = true` (`src/lib/security/headers.ts`)
-   - **remove the static B33 CSP from `buildSecurityHeaders`** (§3.1, `headers.ts:19-24`,
-     the line marked at `headers.ts:154-156`). If this is forgotten, every page sends
-     two enforced CSPs.
-3. Local prod build: a page response carries **exactly one** `Content-Security-Policy`
-   header, it has the nonce, and there is no `-Report-Only` header. Click through again.
+2. New branch from `main`. **One change: set `enforceCsp = true`**
+   (`src/lib/security/headers.ts`). **Do not remove the static B33 policy** from
+   `buildSecurityHeaders`: it stays as the fallback for the early returns and the
+   matcher-excluded files (§3.1).
+3. Local prod build, check with `curl -s -D - -o /dev/null <url>`:
+   - a page (`/login`): **exactly one** `Content-Security-Policy` header, with the nonce,
+     and no `-Report-Only` header. This confirms that the proxy header replaces the
+     config one (§3.1); if a page shows two, stop.
+   - an early return (`/api/health`): the static policy only
+   - click through again.
 4. Review, push, open the PR, CI green.
 5. **Deploy the branch to dev** → click through, then check Sentry.
 6. **Merge PR 2 to `main`.**
@@ -242,17 +268,14 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
 3. **Next's built-in global-error page is static and cannot carry a nonce.** If §5 PR 2 step 1
    finds unnonced inline script there, the fix (a custom `src/app/global-error.tsx`) is a
    separate card, not absorbed into N83.
-4. **Accepted: `sw.js` and SVGs get no CSP after the flip.** The proxy matcher excludes
-   them, so once PR 2 (§5) removes the static CSP they have none. (During the trial they
-   still get the static B33 one.) A service worker is governed by the CSP on its own
-   script response, and an SVG opened directly can run script. Accepted because, checked
-   on `b1ce68f`, `sw.js` has no fetch handler and no `importScripts`, `public/` holds no
-   SVGs, and the one SVG the app serves, `/icon.svg` from `src/app/icon.svg`, has no
-   `<script>`, event handlers or links. A static CSP for those paths alone was rejected:
-   it would need its own path list mirroring the matcher.
-   **Re-open if** an SVG is added (in `public/` or as an app icon), or `sw.js` gains a
-   fetch handler or `importScripts`. The matcher excludes `.svg`, so a new SVG gets no
-   CSP at all.
+4. **`sw.js` and the static images keep the static B33 policy, also after the flip.**
+   (Revised 2026-12-10. The earlier version accepted that they would get no CSP after
+   PR 2; that followed from removing the static policy, which PR 2 no longer does.) The
+   proxy matcher excludes them by exact name, so the proxy's nonce policy never reaches
+   them and the `next.config.ts` one stays. That is the right policy for them: they are
+   not pages and need no nonce. Checked on `b1ce68f`: `sw.js` has no fetch handler and no
+   `importScripts`, and the one SVG, `/icon.svg` (`src/app/icon.svg`), has no `<script>`,
+   event handlers or links.
 5. **Decided 2026-12-10: the card's done-criterion.** Was "no new CSP reports in Sentry
    for a week". With no active users until Viadal 2027 that gives no signal (§5). Now: a
    click-through on prod with PR 2 deployed, and no CSP reports in Sentry from it. Card
