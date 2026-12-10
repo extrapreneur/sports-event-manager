@@ -87,7 +87,7 @@ Source for the mechanism: `node_modules/next/dist/docs/01-app/02-guides/content-
   enforced CSP during the trial. Documented at `headers.ts:19-24`.)
 - **The flip removes it.** The PR that sets `enforceCsp = true` must also stop
   `buildSecurityHeaders` emitting the static CSP, leaving the five static headers only.
-  See §5 step 5.
+  See §5, PR 2 step 2.
 - Rewrite three comment blocks that become false:
   - **lines 3-7** ("dependency-free", "evaluated at `next build`"): `buildCsp` now runs
     per request in the proxy. Reword rather than delete: `next.config.ts` still imports
@@ -178,31 +178,60 @@ gets no nonce on its scripts, and `'strict-dynamic'` blocks them. Point back to
 
 These are reasoned from code, not run. The click-through in §5 is what confirms them.
 
-## 5. Rollout (Report-Only first, as B33)
+## 5. Rollout: two separate PRs
 
-1. Implement with `enforceCsp = false`. Next reads the nonce from the Report-Only header
-   too, so this stage exercises the real mechanism and catches a nonce-less page before
-   enforcement would break it.
-2. Local, against a prod build (`npm run build && npm run start`):
-   - route list: the only prerendered HTML is `/_global-error`; everything else is `ƒ`
-   - the response CSP header contains the real Supabase origin (inlining is already
-     checked in §1; this confirms it end to end on the new code)
-   - force an unhandled error and inspect Next's built-in global-error HTML for inline
-     `<script>` without a nonce (§6.3) — before enforcing, not after
-   - click through: login OTP, dashboard, SCHED-01 (desktop + mobile), image upload,
-     enable push, tournament link — no CSP errors in the console
-   - `npm run dev`: Report-Only plus nonce causes no CSP errors, and HMR still reloads on
-     a source edit
-   - `npm test`
-3. Deploy Report-Only to **dev** (OTP needs dev, Twilio does not run locally). Watch
-   Sentry CSP reports.
-4. Report-Only to **prod**, same watch.
-5. Flip `enforceCsp` to `true` in one PR that **also removes the static B33 CSP from
-   `buildSecurityHeaders`** (§3.1, `headers.ts:19-24`, the line marked at `headers.ts:154-156`).
-   Before merging, check that a page response carries exactly one
-   `Content-Security-Policy` header and that it has the nonce. Then dev first, re-run the
-   click-through, then prod.
-6. One week on prod with no new CSP reports in Sentry → card done.
+**N83 ships as two separate PRs, each with its own branch, merge to `main` and prod
+deploy. PR 2 does not start until PR 1 is in prod.** "Dev" below is the dev
+_environment_ (deploy a branch to it with the dev deploy workflow), not a branch. Prod
+only deploys from `main` (Actions → Deploy to prod → Run workflow).
+
+**Why click-through instead of watching Sentry for days:** the app has no active users
+until the next race (Viadal 2027, August). CSP reports only come from page visits, so the
+only reports are from our own clicking. Check Sentry right after each click-through. (The
+card's done-criterion still says "one week with no reports"; see §6.5.)
+
+### PR 1 — Report-Only (branch `feat/N83-nonce-csp`)
+
+The nonce policy is sent as Report-Only (`enforceCsp = false`). The old B33 policy stays
+enforced (§3.1). Nothing can break for users: the browser only reports. Next reads the
+nonce from the Report-Only header too, so this exercises the real mechanism.
+
+1. **Local, against a prod build** (`npm run build && npm run start`):
+   - [x] route list: no page is prerendered except icons, manifest and robots; every page `ƒ` (2026-12-10)
+   - [x] response carries `Content-Security-Policy-Report-Only` with nonce, `'strict-dynamic'`
+         and the Supabase origin; every `<script>` on `/login` has a nonce (2026-12-10)
+   - [x] click-through as tenant admin (`709900001`) with Preserve log: admin event list,
+         dashboard, scheduling, event, officials, feedback; official events, event-info,
+         schedule, home, account. No CSP warnings. Push and avatar upload work; tournament
+         link opens its tab (2026-12-10)
+   - [ ] `npm run dev`: no CSP warnings, HMR still reloads on a source edit
+   - [ ] `npm test`
+2. Review → `/fix` if needed.
+3. Push, open the PR, CI green.
+4. **Deploy the branch to dev** → click through, then check Sentry:
+   - real SMS login (Twilio does not run locally)
+   - tournament link: the tournament app loads **logged in** (ADR-0005 §7; the tournament
+     app does not run locally)
+   - the same pages as the local click-through
+5. **Merge PR 1 to `main`.**
+6. **Deploy main to prod** → click through, then check Sentry.
+
+### PR 2 — Enforce (new branch, after PR 1 is in prod)
+
+1. **Before writing code:** force an unhandled error in a local prod build and inspect
+   Next's built-in global-error HTML for inline `<script>` without a nonce (§6.3). Not done
+   in PR 1. If it has one, that is a separate card first.
+2. New branch from `main`. Two changes, both in this one PR:
+   - set `enforceCsp = true` (`src/lib/security/headers.ts`)
+   - **remove the static B33 CSP from `buildSecurityHeaders`** (§3.1, `headers.ts:19-24`,
+     the line marked at `headers.ts:154-156`). If this is forgotten, every page sends
+     two enforced CSPs.
+3. Local prod build: a page response carries **exactly one** `Content-Security-Policy`
+   header, it has the nonce, and there is no `-Report-Only` header. Click through again.
+4. Review, push, open the PR, CI green.
+5. **Deploy the branch to dev** → click through, then check Sentry.
+6. **Merge PR 2 to `main`.**
+7. **Deploy main to prod** → click through, then check Sentry → N83 done on the board.
 
 ## 6. Decisions
 
@@ -210,11 +239,11 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
    only; HeroUI and framer-motion write inline styles. A style nonce would be its own card.
 2. **`enforceCsp` is an exported constant in `headers.ts`**, flipped by a code change as
    in B33. (Alternative considered: an env var toggled without code. Open if wanted.)
-3. **Next's built-in global-error page is static and cannot carry a nonce.** If §5 step 2
+3. **Next's built-in global-error page is static and cannot carry a nonce.** If §5 PR 2 step 1
    finds unnonced inline script there, the fix (a custom `src/app/global-error.tsx`) is a
    separate card, not absorbed into N83.
 4. **Accepted: `sw.js` and SVGs get no CSP after the flip.** The proxy matcher excludes
-   them, so once §5 step 5 removes the static CSP they have none. (During the trial they
+   them, so once PR 2 (§5) removes the static CSP they have none. (During the trial they
    still get the static B33 one.) A service worker is governed by the CSP on its own
    script response, and an SVG opened directly can run script. Accepted because, checked
    on `b1ce68f`, `sw.js` has no fetch handler and no `importScripts`, `public/` holds no
@@ -224,3 +253,7 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
    **Re-open if** an SVG is added (in `public/` or as an app icon), or `sw.js` gains a
    fetch handler or `importScripts`. The matcher excludes `.svg`, so a new SVG gets no
    CSP at all.
+5. **Open: the card's done-criterion.** The card says "no new CSP reports in Sentry for a
+   week". With no active users until Viadal 2027 that gives no signal (§5). Proposed:
+   "click-through on prod with PR 2 deployed, no CSP reports". Needs a decision before the
+   card text is changed.
