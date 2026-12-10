@@ -1,0 +1,212 @@
+# N83 — Nonce-based CSP: implementation plan
+
+**Card:** N83 "Nonce-based CSP: drop 'unsafe-inline' from script-src", work package
+v1.5 (artifact `0d4a329a-8d47-4153-ac2f-c57f236e2fea`, item `N83`). Follow-up to B33.
+**Status:** plan, not started. Written 2026-12-10 against `main` @ `b1ce68f`.
+**Branch:** `feat/N83-nonce-csp`. No DB change.
+
+Drafted by the `plan` agent, then revised after two independent evals and a
+five-answer synthesis (2026-12-10). The revision moved nonce generation below the
+early returns (§3.2) and fixed a trap that move creates: the response made at
+`proxy.ts:9` must not be the one that reaches HTML.
+
+---
+
+## 1. Starting point (verified, not assumed)
+
+Each claim checked against `main` @ `b1ce68f`.
+
+| Claim                                                                         | Proof                                                                                                                              |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Prod `script-src` is `'self' 'unsafe-inline'`, no nonce or hash               | `src/lib/security/headers.ts:80` (`'unsafe-eval'` added only in dev)                                                               |
+| The static policy was deliberate, with reasons stated                         | `headers.ts:9-14` ("WHY THE CSP IS STATIC (NO NONCE)")                                                                             |
+| CSP is set via `next.config.ts` `headers()` on `/(.*)` with 5 other headers   | `next.config.ts:13-24`, `headers.ts:109-120`                                                                                       |
+| Policy closes framing, plugins, `<base>`, form posts; explicit img/connect    | `headers.ts:85-97`                                                                                                                 |
+| No `dangerouslySetInnerHTML` in `src/`                                        | Only hit is a comment, `src/app/privacy/page.tsx:67`                                                                               |
+| `enforceCsp` switches enforced / Report-Only; `true` today                    | `headers.ts:112`, `next.config.ts:22`                                                                                              |
+| `src/proxy.ts` sets no nonce and no CSP today                                 | whole file read                                                                                                                    |
+| No `next/script` usage anywhere                                               | grep                                                                                                                               |
+| No custom `src/app/global-error.tsx`                                          | glob; the static global error page is Next's built-in fallback                                                                     |
+| Next reads the nonce from the **request** CSP header, enforced or Report-Only | `node_modules/next/dist/server/app-render/get-script-nonce-from-header.js:25`                                                      |
+| Every page renders dynamically because the root layout reads the session      | `src/app/layout.tsx:34` → `getUserLanguage()` → `getCurrentUser()` (`src/lib/auth/tenant.ts:700`) → `createSupabaseServerClient()` |
+| `public/sw.js` has no fetch handler and no `importScripts`                    | `public/sw.js` (install, activate, push, notificationclick only)                                                                   |
+| `public/` contains no SVGs                                                    | `ls public`: `icon-*.png`, `sw.js`, `locales`                                                                                      |
+
+**Card correction:** the card says `/api/health*`. The proxy early-returns for these exact
+paths (`src/proxy.ts:26,34,42,51,70-75`):
+
+- `/api/health` and `/api/health/live` (exact, deliberate — comment at lines 13-18)
+- prefix `/api/cron/`
+- `/.well-known/jwks.json`
+- the engine officials endpoint (uuid regex)
+- `/api/auth/send-otp`, `/api/auth/verify-otp`, `/api/claim/send-otp`, `/api/auth/send-sms-hook`
+
+**Checked on `b1ce68f`:** every early-return path is a route handler that returns JSON
+or a plain `Response` and never renders a layout or page, so none needs a nonce. Grep of
+all eight handlers: `src/app/api/health/route.ts`, `src/app/api/health/live/route.ts`,
+`src/app/api/cron/{gdpr-warning,sms-worker}/route.ts`, `src/app/.well-known/jwks.json/route.ts`,
+`src/app/api/internal/events/[eventId]/officials/route.ts`, and the four OTP/SMS routes
+under `src/app/api/auth/` and `src/app/api/claim/`.
+
+**Checked on `b1ce68f`:** `NEXT_PUBLIC_*` values are inlined into the proxy bundle at
+build time. In a local prod build (2026-12-09) the proxy chunk
+(`.next/server/chunks/[root-of-the-server]__03bjktxaasijb._.js`) holds the Supabase URL as
+a literal, with no `process.env.NEXT_PUBLIC_SUPABASE_URL` read left. Prod builds get the
+same values as Docker build args.
+
+Source for the mechanism: `node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`.
+
+## 2. Design
+
+- The CSP moves from `next.config.ts` into `src/proxy.ts`. The proxy generates a nonce
+  per request, **after** its early returns, and sends the policy on every response that
+  can lead to HTML: the final pass-through, the 401 JSON and the two redirects. The early
+  returns get no CSP.
+- `next.config.ts` keeps the other five headers (nosniff, X-Frame-Options,
+  Referrer-Policy, Permissions-Policy, HSTS) on `/(.*)` as today.
+- New prod `script-src`: `'self' 'nonce-<n>' 'strict-dynamic'`. Dev adds `'unsafe-eval'`.
+  `'unsafe-inline'` is gone from `script-src`.
+- `style-src` keeps `'unsafe-inline'` (out of scope, see §6.1).
+- Not used: Next's experimental SRI. The card's spike showed it hashes none of the
+  inline RSC scripts, so `'unsafe-inline'` would stay.
+
+## 3. Changes per file
+
+### 3.1 `src/lib/security/headers.ts`
+
+- `buildCsp` takes a `nonce` and stays a pure function. `script-src` as in §2. Keep
+  `report-uri` (Sentry) and every other directive unchanged. Its input type no longer
+  needs the `Omit<…, 'enforceCsp'>`.
+- Remove `enforceCsp` from `SecurityHeaderInput`. Export it as one constant from this
+  module; only `proxy.ts` reads it.
+- `buildSecurityHeaders` stops emitting `Content-Security-Policy` / `-Report-Only` and
+  returns the five static headers only.
+- Rewrite three comment blocks that become false:
+  - **lines 3-7** ("dependency-free", "evaluated at `next build`"): `buildCsp` now runs
+    per request in the proxy. Reword rather than delete: `next.config.ts` still imports
+    `buildSecurityHeaders`, so the module must stay importable there.
+  - **lines 9-14** ("WHY THE CSP IS STATIC"): replace with where the CSP is built now and
+    why `'strict-dynamic'`.
+  - **lines 16-22** (rollout): the switch now lives in this module, not in `next.config.ts`.
+  - Keep the COOP and HSTS notes (lines 24-29).
+- Add a one-line pointer to the layout warning (§3.5): the nonce only works while every
+  page renders dynamically.
+
+### 3.2 `src/proxy.ts`
+
+Next takes the nonce from the **forwarded request's** `Content-Security-Policy` header,
+not from the response header and not from `x-nonce`. If only the response carries the
+policy, the page gets a nonce in its CSP but none on its own scripts, and every page
+breaks once enforced.
+
+- **Line 9 stays a plain `NextResponse.next({ request })`.** It is used only by the early
+  returns (27, 35, 43, 52, 76), which get no CSP and no nonce. Nothing new runs before
+  them: the comment at lines 20-25 requires the health paths to run before anything that
+  can fail on bad env.
+- **Right after the last early return (about line 77, before `createServerClient`):**
+  - generate the nonce (`Buffer.from(crypto.randomUUID()).toString('base64')`, as in the
+    Next guide) and build the CSP string once
+  - **reassign `supabaseResponse`** through a local helper that builds the forwarded
+    request headers at that moment: `new Headers(request.headers)` plus `x-nonce` and the
+    CSP header (`Content-Security-Policy` or `-Report-Only` per `enforceCsp`), then
+    `NextResponse.next({ request: { headers } })`
+  - add a guard comment: "Any new early return must be non-HTML, or move below this point."
+- **The reassignment is required, not optional.** `setAll` replaces `supabaseResponse`
+  only when the session is refreshed. Without the reassignment, the final return (156)
+  hands back the line-9 object on most requests, with no nonce forwarded, and every page
+  breaks once enforced.
+- **Use the same helper inside `setAll` (line 89)**, after `request.cookies.set` (line 88).
+  Headers copied before that line would forward the stale cookies.
+- **`withCsp(response)` sets the CSP response header on 146 (401), 148 and 153
+  (redirects) and 156 (final).** The 401 and redirects don't strictly need it; keeping it
+  there is a deliberate choice, harmless and consistent.
+- Matcher (lines 164-168): no change. `manifest.webmanifest`, `sw.js`, icons and
+  `robots.txt` are already excluded (`src/proxy.matcher.test.ts`). They stop getting a
+  CSP; see §6.4.
+
+### 3.3 `next.config.ts`
+
+- Drop `enforceCsp: true` (line 22) from the `buildSecurityHeaders` call.
+- Rewrite the comment at lines 10-12: these are now the static headers only, and the CSP
+  lives in `src/proxy.ts`.
+
+### 3.4 Tests
+
+- `src/lib/security/headers.test.ts`: update for the nonce parameter. Prod: nonce and
+  `'strict-dynamic'` present, no `'unsafe-inline'` in `script-src`. Dev: `'unsafe-eval'`.
+  Keep the existing assertions (Sentry report-uri, Supabase origins,
+  upgrade-insecure-requests, no COOP). `buildSecurityHeaders` no longer emits a CSP.
+- New proxy CSP tests (same pattern as `src/proxy.test.ts`, or a sibling file like
+  `proxy.matcher.test.ts`):
+  - a fresh nonce per request
+  - the nonce in the response CSP equals the one in the **forwarded request** CSP header
+  - **no session refresh** (`setAll` does not fire): the final response still forwards
+    the nonce — this is the line-9 trap
+  - session refresh (`setAll` fires): the forwarded request carries the nonce **and** the
+    refreshed cookies
+  - early returns (health, cron, jwks, engine, OTP/SMS) carry no CSP
+  - 401 and redirects carry the CSP header
+  - Report-Only header name when `enforceCsp` is false
+- `src/proxy.env-failure.test.ts` must stay green. Note what it covers: it mocks
+  `createServerClient` to throw and checks the health paths still return 200. It does
+  **not** guard against `buildCsp` throwing; the structure in §3.2 does that, by running
+  `buildCsp` only after the health returns.
+
+### 3.5 `src/app/layout.tsx`
+
+Add a warning next to line 34: `getUserLanguage()` reads the session, which makes every
+page render dynamically, and the nonce CSP depends on that. A page that becomes static
+gets no nonce on its scripts, and `'strict-dynamic'` blocks them. Point back to
+`src/lib/security/headers.ts`.
+
+## 4. What the change does not affect
+
+| Area                                                             | Why                                                                                        |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Sentry client (`src/instrumentation-client.ts`)                  | Bundled into Next's chunks, which Next nonces automatically                                |
+| Push / service worker (`src/lib/push/client.ts`, `public/sw.js`) | Registered from bundled code; `worker-src 'self'` (`headers.ts:91`) is already there       |
+| Tournament link (ADR-0005 §7)                                    | Plain `window.open` + `postMessage` from bundled code; COOP never set (`headers.ts:24-28`) |
+| Third-party scripts                                              | None; no `next/script`                                                                     |
+| Early-return paths                                               | Route handlers returning JSON, no layout or page (§1)                                      |
+
+These are reasoned from code, not run. The click-through in §5 is what confirms them.
+
+## 5. Rollout (Report-Only first, as B33)
+
+1. Implement with `enforceCsp = false`. Next reads the nonce from the Report-Only header
+   too, so this stage exercises the real mechanism and catches a nonce-less page before
+   enforcement would break it.
+2. Local, against a prod build (`npm run build && npm run start`):
+   - route list: the only prerendered HTML is `/_global-error`; everything else is `ƒ`
+   - the response CSP header contains the real Supabase origin (inlining is already
+     checked in §1; this confirms it end to end on the new code)
+   - force an unhandled error and inspect Next's built-in global-error HTML for inline
+     `<script>` without a nonce (§6.3) — before enforcing, not after
+   - click through: login OTP, dashboard, SCHED-01 (desktop + mobile), image upload,
+     enable push, tournament link — no CSP errors in the console
+   - `npm run dev`: Report-Only plus nonce causes no CSP errors, and HMR still reloads on
+     a source edit
+   - `npm test`
+3. Deploy Report-Only to **dev** (OTP needs dev, Twilio does not run locally). Watch
+   Sentry CSP reports.
+4. Report-Only to **prod**, same watch.
+5. Flip `enforceCsp` to `true`: dev first, re-run the click-through, then prod.
+6. One week on prod with no new CSP reports in Sentry → card done.
+
+## 6. Decisions
+
+1. **`style-src 'unsafe-inline'` stays.** Card and done-criterion cover `script-src`
+   only; HeroUI and framer-motion write inline styles. A style nonce would be its own card.
+2. **`enforceCsp` is an exported constant in `headers.ts`**, flipped by a code change as
+   in B33. (Alternative considered: an env var toggled without code. Open if wanted.)
+3. **Next's built-in global-error page is static and cannot carry a nonce.** If §5 step 2
+   finds unnonced inline script there, the fix (a custom `src/app/global-error.tsx`) is a
+   separate card, not absorbed into N83.
+4. **Accepted: `sw.js` and SVGs get no CSP.** The proxy matcher excludes them, so they
+   lose the static CSP they get today. A service worker is governed by the CSP on its own
+   script response, and an SVG opened directly can run script. Accepted because, checked
+   on `b1ce68f`, `sw.js` has no fetch handler and no `importScripts`, and `public/` holds
+   no SVGs. A static CSP for those paths was rejected: if it ever overlapped an HTML page,
+   a second policy without the nonce would block that page's scripts.
+   **Re-open if** an SVG is added to `public/`, or `sw.js` gains a fetch handler or
+   `importScripts`. The matcher already excludes `.svg`, so a new SVG gets no CSP at all.
