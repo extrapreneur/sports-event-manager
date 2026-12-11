@@ -63,6 +63,8 @@ interface Props {
   adminUserIds: string[]
   /** N27: how many tenant admins the tenant's tier allows. */
   adminCap: number
+  /** B47: how many of those places are in use. Support's own rows are not. */
+  adminPlacesUsed: number
   /** N27: the tenant's tier, named in the cap explanation. */
   tier: string
   /** N23 (7c): the tenant's officials from other events, not yet in this one. */
@@ -104,6 +106,7 @@ export default function OfficialsList({
   language,
   adminUserIds,
   adminCap,
+  adminPlacesUsed,
   tier,
   candidates,
   iceContacts = {},
@@ -291,7 +294,6 @@ export default function OfficialsList({
 
   const adminIds = new Set(adminUserIds)
   const visibleOfficials = officials.filter((o) => o.invite_status !== 'removed')
-  const adminPlacesUsed = adminUserIds.length
   const adminCapReached = adminPlacesUsed >= adminCap
 
   // Keyed off the full roster rather than `visibleOfficials`, so removing

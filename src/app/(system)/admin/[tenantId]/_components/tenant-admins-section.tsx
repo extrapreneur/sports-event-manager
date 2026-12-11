@@ -41,7 +41,12 @@ export function TenantAdminsSection({ tenantId, admins, cap, formattedDates }: P
 
   const phoneIsValid = phone.trim() !== '' && isValidPhoneForCountry(phone, phoneCountry)
   const canSubmit = name.trim() !== '' && phoneIsValid
-  const atCap = admins.length >= cap
+  // B47: support's own rows use none of the tenant's places, so the count and
+  // the cap check skip them, the same way grant_tenant_admin does.
+  // Inline rather than adminPlacesUsed(): tenant-admins.ts pulls in the
+  // service client, and this is a client component.
+  const placesUsed = admins.filter((admin) => admin.countsTowardCap).length
+  const atCap = placesUsed >= cap
   // The last admin cannot be removed — the RPC refuses it too, but disabling
   // the button explains why before the click rather than after.
   const isLastAdmin = admins.length <= 1
@@ -89,7 +94,7 @@ export function TenantAdminsSection({ tenantId, admins, cap, formattedDates }: P
       <div className="mb-1 flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <h2 className="section-label">{t('systemAdmin.tenantAdmins')}</h2>
         <span className="text-sm tabular-nums text-ink-label">
-          {t('systemAdmin.adminsUsedOfCap', { count: admins.length, cap })}
+          {t('systemAdmin.adminsUsedOfCap', { count: placesUsed, cap })}
         </span>
       </div>
       <p className="mb-4 text-sm text-ink-label">{t('systemAdmin.tenantAdminsHint')}</p>
@@ -124,6 +129,14 @@ export function TenantAdminsSection({ tenantId, admins, cap, formattedDates }: P
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-3">
+                {!admin.countsTowardCap && (
+                  <span
+                    className="rounded-full bg-status-neutral-bg px-2.5 py-1 text-xs font-semibold text-status-neutral-text"
+                    title={t('systemAdmin.adminSupportHint')}
+                  >
+                    {t('systemAdmin.adminSupport')}
+                  </span>
+                )}
                 {admin.lockedOut && (
                   <span className="rounded-full bg-status-pending-bg px-2.5 py-1 text-xs font-semibold text-status-pending-text">
                     {t('systemAdmin.adminLockedOut')}

@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-30
-- **Driver:** N29 (question to Peter), decided by Peter 2026-10-29; built as N33
+- **Driver:** N29 (question to Peter), decided by Peter 2026-10-29; built as N33.
+  Section 3 revised by B47, decided by Peter 2026-12-11.
 - **Input:** `src/lib/auth/tenant.ts`, `src/lib/auth/tenant-admins.ts`,
   the RLS convention from migration 0004 (`.claude/CLAUDE.md`)
 
@@ -64,19 +65,45 @@ unaffected. A system admin who has granted themselves `tenant_admin` in a
 suspended tenant is now locked out like every other admin. Support
 reactivates first, which is itself audited (`tenant_activated`).
 
-### 3. A self-granted system admin counts toward the tier's admin cap
+### 3. A self-granted system admin does not count toward the tier's admin cap
+
+_Revised 2026-12-11 (B47). Originally decided the other way; see below._
 
 The N20 cap (`MAX_TENANT_ADMINS`: standard 1, premium 3, professional 10)
-counts every `tenant_admin` row in order of creation, and the grant RPC
-refuses a grant past the cap. A system admin's own row is not exempt.
+counts the tenant's `tenant_admin` rows in order of creation, and the grant
+RPC refuses a grant past the cap. **A row held by a system admin is not
+counted**, and granting one to a system admin is never refused for the cap.
+It is never locked out after a tier downgrade either. "System admin" means
+the person holds a `system_admin` row, so the exemption follows them: if
+their system role is revoked, their tenant admin row starts counting again,
+and on a full tenant the newest counted admin is then locked out.
 
-**Known limit:** on a Standard tenant that already has its one admin, support
-cannot grant itself access until the customer's admin is removed. No tenant
-in prod is affected today: all three are on Professional (2026-10-14).
-Exempting system admins would need a replace migration of the grant RPC and
-a change to `listTenantAdmins` (shared with SYS-02's admin list and OFF-01's
-promote flow), and would reintroduce a narrow version of the exception this
-ADR removes. Revisit with Peter when a tenant first moves to Standard.
+Enforced in `grant_tenant_admin` (migration `20261211133703`) and mirrored in
+`listTenantAdmins`, which drives the login guard (`isAdminWithinCap`), the
+SYS-02 admin list (where support's row carries a "Support" badge and is left
+out of "N of M used") and OFF-01's promote flow. The two must agree, or the
+UI would offer a grant the RPC refuses.
+
+**Why it changed.** As first decided, the self-granted row counted like any
+other. On a Standard tenant that already had its one admin, support could not
+get in until the customer's admin was removed. The ADR named that as a known
+limit, to revisit with Peter when a tenant first moved to Standard. N88 and
+the launch pricing made Standard a tier that is actually sold, so B47 put
+three options to Peter: keep the limit and support through SYS-02 only,
+exempt system admins from the cap, or time-limited support access to one
+tenant. Peter chose the exemption on 2026-12-11.
+
+**What it costs.** It brings back a narrow version of the exception this ADR
+removed: a system admin is treated differently from other admins. The
+narrowing that remains is what matters. Access still needs a deliberate,
+audited grant in one tenant, still shows in the customer's admin list, and is
+still closed on a suspended tenant. Only the place in the cap is exempt.
+
+`revoke_tenant_admin`'s last-admin guard still counts every `tenant_admin`
+row, support's included. Removing the customer's only admin while support
+holds a row therefore succeeds and leaves the tenant with support as its only
+admin. That was already possible on every tier before B47 and is not changed
+here.
 
 ## Out of scope: official surfaces
 
@@ -112,7 +139,8 @@ From N29, rejected by Peter:
 **A standing support role** with access to every tenant and every view was
 raised on 2026-10-30. As a permanent role it is the global exception this ADR
 removes, under a new name. If the self-grant path turns out too slow in
-practice, the shape to consider is time-limited access to one tenant: support
+practice, the shape to consider is time-limited access to one tenant (offered
+to Peter in B47 and not chosen then): support
 requests it, it expires by itself after a few hours, and it is audited and
 shown in the customer's admin list. That would be a new decision for Peter,
 not an extension of this one.

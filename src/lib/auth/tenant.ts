@@ -329,9 +329,9 @@ export async function hasAdminAccessToTenant(userId: string, tenantId: string): 
   // having to pick who to delete.
   //
   // Checked last, after the cheap in-memory checks, because it costs two more
-  // queries. Since N33 a system admin's self-granted tenant_admin row counts
-  // toward the cap like any other — a known limit on a full Standard tenant,
-  // recorded in ADR 0004.
+  // queries. Since B47 a system admin's self-granted tenant_admin row is
+  // exempt from the cap (ADR 0004), so support can enter a full Standard
+  // tenant; listTenantAdmins applies the exemption.
   //
   // A tenant whose tier could not be read (tenantTier null, meaning the row
   // vanished between the two queries) fails closed here rather than falling
