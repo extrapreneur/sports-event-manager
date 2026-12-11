@@ -4,7 +4,7 @@
 // itself — e.g. a scrollable grid container that needs its own overflow and
 // height rules on the same element.
 // The 16px radius comes from docs/design_handoff_admin_dashboard/README.md.
-// The ring and drop shadow live in `.card-surface` in globals.css, because
-// they are built from the tenant colour with color-mix() and need a fallback
-// for pages without a tenant theme — more than a utility class can express.
+// The drop shadow lives in `.card-surface` in globals.css rather than in a
+// utility class, because it has to beat the `shadow-none` AppCard passes to
+// HeroUI — see the comment there.
 export const CARD_SURFACE = 'card-surface rounded-card bg-white'
