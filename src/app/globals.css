@@ -45,44 +45,38 @@
   }
 
   /* The card surface — every white panel in the app, via CARD_SURFACE and
-     AppCard. A faint 1.75px ring in the accent colour on all four sides,
-     lifted off the page by a soft two-layer drop shadow: a tight 1px edge,
-     and a wider lift pulled in by the -6px spread so it pools under the card
-     rather than haloing out to the sides.
+     AppCard. No visible border: the card is lifted off the page by a
+     neutral two-layer drop shadow, a tight 1px edge that defines the
+     outline and a short lift pulled in by the -3px spread so it pools under
+     the card rather than haloing out to the sides.
 
-     The ring replaced one-sided edge stripes (inset 2-3px on the top or left),
-     which read as a stock AI-generated look. It is a mix with white rather
-     than the colour itself so it stays quiet in every palette.
+     This replaced first one-sided edge stripes (read as a stock AI look) and
+     then a faint all-round ring in the tenant colour. A tenant-coloured
+     shadow was tried too; plain grey won, so cards carry no tenant colour.
 
-     --accent-c is the ring colour. It defaults to the tenant primary, and
-     falls back to a neutral grey where no tenant theme is mounted (system
-     admin, login, invite): at 16% that grey lands on the same tone as the
-     edge hairline, so those pages get the shadow with a plain border.
+     The border is kept, transparent, so cards keep their size and hover
+     utilities that set a border colour still show.
 
      Doubled class: AppCard passes HeroUI's `shadow-none` utility, which sits
      in a later layer and would otherwise win. Hover utilities such as
      hover:border-tenant-primary-edge are (0,2,0) too and come later, so they
-     still apply. */
+     still apply.
+
+     card-accent-primary and card-accent-left no longer do anything and are
+     kept as markers until their call sites are cleaned up. */
   .card-surface.card-surface {
-    --accent-c: hsl(var(--tenant-primary, 220 13% 46%));
-    border: 1.75px solid color-mix(in srgb, var(--accent-c) 16%, white);
+    border: 1.75px solid transparent;
     box-shadow:
-      0 1px 2px rgba(17, 24, 39, 0.04),
-      0 6px 16px -6px rgba(17, 24, 39, 0.12);
+      0 1px 2px rgba(17, 24, 39, 0.08),
+      0 3px 8px -3px rgba(17, 24, 39, 0.14);
   }
 
-  /* Accent modifiers only change the ring colour. Primary is the default
-     above, so card-accent-primary and card-accent-left are kept as no-op
-     markers until their call sites are cleaned up. Triple class so they beat
-     the default whatever order the classes are listed in. */
-  .card-accent-secondary.card-accent-secondary.card-accent-secondary {
-    --accent-c: hsl(var(--tenant-secondary));
-  }
-
-  /* Publish status is a health signal, so its accent is fixed green rather
-     than the tenant's theme colour. */
+  /* Publish status is a health signal, so a published event's card keeps a
+     faint fixed-green ring: the one card where colour carries meaning rather
+     than theme. Triple class so it beats the transparent border above
+     whatever order the classes are listed in. */
   .card-accent-success.card-accent-success.card-accent-success {
-    --accent-c: rgb(21 128 61);
+    border-color: color-mix(in srgb, rgb(21 128 61) 25%, white);
   }
 
   /* Coloured per item rather than by the tenant theme — for cards where the
@@ -91,7 +85,7 @@
      element; it falls back to the tenant primary so the card is never
      uncoloured if a caller forgets.
 
-     These fill instead of ring: the colour moves into the surface, and there
+     These fill instead: the colour moves into the surface, and there
      is no visible border (transparent rather than none, so the card keeps its
      width and does not shift). The palette's `bg` is already pastel, so 35%
      against white is enough. The shadow is kept faint, since a tinted fill
