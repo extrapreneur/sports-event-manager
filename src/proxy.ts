@@ -209,11 +209,13 @@ export async function proxy(request: NextRequest) {
 // a redirect on the service worker script fetch makes registration fail.
 // robots.txt (N64): crawlers fetch it without cookies, and a redirect to the
 // /login HTML would leave them with no rules at all.
+// /monitoring is the Sentry tunnel (B50): a signed-out browser's error report
+// would be redirected to /login and never reach Sentry.
 // Images are excluded by exact name (public/ and the metadata icons in
 // src/app), never by extension: a page URL such as /claim/<x>.png must still
 // get the nonce and the session check. A new static image needs an entry here.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon\\.ico$|manifest\\.webmanifest$|sw\\.js$|robots\\.txt$|(?:icon-192|icon-512|icon-maskable-512|apple-icon)\\.png$|icon\\.svg$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico$|manifest\\.webmanifest$|sw\\.js$|robots\\.txt$|monitoring/?$|(?:icon-192|icon-512|icon-maskable-512|apple-icon)\\.png$|icon\\.svg$).*)',
   ],
 }

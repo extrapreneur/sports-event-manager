@@ -32,18 +32,31 @@ describe('proxy — matcher', () => {
   // Page URLs that merely end in an image extension must still get the nonce
   // and the session check; src/app/claim/[token] and invite/[token] take any
   // token, and not-found renders for anything else.
-  it.each(['/claim/abc.png', '/invite/abc.png', '/foo.svg', '/sw.js.map', '/robots.txtx'])(
-    'runs on %s',
-    (url) => {
-      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
-    }
-  )
+  it.each([
+    '/claim/abc.png',
+    '/invite/abc.png',
+    '/foo.svg',
+    '/sw.js.map',
+    '/robots.txtx',
+    '/monitoringx',
+    '/monitoring/foo',
+  ])('runs on %s', (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
+  })
 
   // N64: crawlers fetch robots.txt without cookies. Through the proxy it
   // would be redirected to /login, and a crawler that gets HTML instead of
   // rules treats the site as having none.
   it('does not run on /robots.txt', () => {
     expect(unstable_doesMiddlewareMatch({ config, url: '/robots.txt' })).toBe(false)
+  })
+
+  // B50: /monitoring is the Sentry tunnel (tunnelRoute in next.config.ts).
+  // Through the proxy a signed-out browser's error report would be redirected
+  // to /login and never reach Sentry. Sentry's rewrite also accepts a
+  // trailing slash.
+  it.each(['/monitoring', '/monitoring/'])('does not run on the Sentry tunnel %s', (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false)
   })
 
   // Control: proves the helper sees the matcher at all, so the two cases above
