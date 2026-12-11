@@ -234,8 +234,8 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
          dashboard, scheduling, event, officials, feedback; official events, event-info,
          schedule, home, account. No CSP warnings. Push and avatar upload work; tournament
          link opens its tab (2026-12-10)
-   - [ ] `npm run dev`: no CSP warnings, HMR still reloads on a source edit
-   - [ ] `npm test`
+   - [x] `npm run dev`: no CSP warnings, HMR still reloads on a source edit (2026-12-11)
+   - [x] `npm test` (2026-12-11)
 2. Review → `/fix` if needed.
 3. Push, open the PR, CI green.
 4. **Merge PR 1 to `main`** (auto-deploys to dev).
@@ -260,6 +260,8 @@ nonce from the Report-Only header too, so this exercises the real mechanism.
      config one (§3.1); if a page shows two, stop.
    - an early return (`/api/health`): the static policy only
    - click through again.
+   - [x] Also under `npm run dev` with the nonce policy enforced: no CSP violations in the
+         console, HMR reloads on a source edit (2026-12-11)
 4. Review, push, open the PR, CI green.
 5. **Merge PR 2 to `main`** (auto-deploys to dev).
 6. **Dev** → click through, then check Sentry.
