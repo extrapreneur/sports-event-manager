@@ -41,6 +41,8 @@ vi.mock('next/navigation', () => ({
 // roster read they were written for.
 vi.mock('@/lib/auth/tenant-admins', () => ({
   listTenantAdmins: vi.fn(async () => []),
+  adminPlacesUsed: (admins: { countsTowardCap: boolean }[]) =>
+    admins.filter((a) => a.countsTowardCap).length,
 }))
 
 vi.mock('./_components/officials-list', () => ({
@@ -170,6 +172,7 @@ describe('OfficialsPage', () => {
       adminUserIds: [],
       // No tier on this fixture, so the lowest cap applies (fail-closed).
       adminCap: 1,
+      adminPlacesUsed: 0,
       tier: undefined,
       iceContacts: {},
     })
@@ -182,17 +185,48 @@ describe('OfficialsPage', () => {
       { data: [] }
     )
     vi.mocked(listTenantAdmins).mockResolvedValueOnce([
-      { userId: 'a1', name: null, phone: null, createdAt: '', lockedOut: false },
-      { userId: 'a2', name: null, phone: null, createdAt: '', lockedOut: false },
+      {
+        userId: 'a1',
+        name: null,
+        phone: null,
+        createdAt: '',
+        lockedOut: false,
+        countsTowardCap: true,
+      },
+      {
+        userId: 'a2',
+        name: null,
+        phone: null,
+        createdAt: '',
+        lockedOut: false,
+        countsTowardCap: true,
+      },
       // Locked out after a downgrade, but still a role row the RPC counts.
-      { userId: 'a3', name: null, phone: null, createdAt: '', lockedOut: true },
+      {
+        userId: 'a3',
+        name: null,
+        phone: null,
+        createdAt: '',
+        lockedOut: true,
+        countsTowardCap: true,
+      },
+      // B47: support's own row. An admin, but it uses none of the places.
+      {
+        userId: 's1',
+        name: null,
+        phone: null,
+        createdAt: '',
+        lockedOut: false,
+        countsTowardCap: false,
+      },
     ])
 
     const result = await OfficialsPage({ params: PARAMS })
 
     expect(listTenantAdmins).toHaveBeenCalledWith(TENANT_ID, 'premium')
     const list = findByType(result, OfficialsList)
-    expect(list!.props.adminUserIds).toEqual(['a1', 'a2', 'a3'])
+    expect(list!.props.adminUserIds).toEqual(['a1', 'a2', 'a3', 's1'])
+    expect(list!.props.adminPlacesUsed).toBe(3)
     // Premium allows three.
     expect(list!.props.adminCap).toBe(3)
     expect(list!.props.tier).toBe('premium')

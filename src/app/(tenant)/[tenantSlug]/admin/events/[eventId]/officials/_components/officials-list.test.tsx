@@ -343,6 +343,7 @@ describe('OfficialsList — phone validation timing', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -414,6 +415,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -439,6 +441,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -464,6 +467,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -495,6 +499,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -520,6 +525,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -549,6 +555,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -582,6 +589,7 @@ describe('OfficialsList — handleAdd error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -634,6 +642,7 @@ describe('OfficialsList — handleAdd success', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -665,6 +674,7 @@ describe('OfficialsList — handleAdd success', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -704,6 +714,7 @@ describe('OfficialsList — handleRemove', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -736,6 +747,7 @@ describe('OfficialsList — handleRemove', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -761,6 +773,7 @@ describe('OfficialsList — handleResend error branches', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -891,6 +904,7 @@ describe('OfficialsList — N17 expanded row', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
       />
@@ -1012,6 +1026,7 @@ describe('OfficialsList — N27 admin role', () => {
             : [currentUserId, 'user-admin']
         }
         adminCap={capReached ? 3 : 10}
+        adminPlacesUsed={capReached ? 3 : 2}
         tier={capReached ? 'premium' : 'professional'}
         candidates={[]}
       />
@@ -1136,6 +1151,7 @@ describe('OfficialsList — N37 ICE contact', () => {
         language="en"
         adminUserIds={[]}
         adminCap={10}
+        adminPlacesUsed={0}
         tier="professional"
         candidates={[]}
         iceContacts={iceContacts}

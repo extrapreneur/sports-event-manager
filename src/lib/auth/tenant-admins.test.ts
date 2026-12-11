@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   listTenantAdmins,
   isAdminWithinCap,
+  adminPlacesUsed,
   remainingAdminSlots,
   grantTenantAdminRole,
   revokeTenantAdminRole,
@@ -32,9 +33,19 @@ function chain(result: unknown) {
   return builder
 }
 
+// listTenantAdmins reads user_roles twice: the admin rows, then (B47) which of
+// those users are system admins. `user_roles#2` sets the second answer; left
+// out, nobody is a system admin.
 function mockService(responses: Record<string, unknown>) {
+  const calls: Record<string, number> = {}
   vi.mocked(createSupabaseServiceClient).mockReturnValue({
-    from: vi.fn((table: string) => chain(responses[table])),
+    from: vi.fn((table: string) => {
+      const n = (calls[table] = (calls[table] ?? 0) + 1)
+      if (n === 1) return chain(responses[table])
+      const key = `${table}#${n}`
+      if (key in responses) return chain(responses[key])
+      return chain(table === 'user_roles' ? { data: [], error: null } : responses[table])
+    }),
   } as never)
 }
 
@@ -162,6 +173,58 @@ describe('listTenantAdmins', () => {
     const admins = await listTenantAdmins(TENANT_ID, 'enterprise')
 
     expect(admins.map((a) => a.lockedOut)).toEqual([false, true, true])
+  })
+})
+
+describe('listTenantAdmins with a system admin among the admins (B47)', () => {
+  it('exempts the system admin from the cap and never locks them out', async () => {
+    mockService({
+      user_roles: { data: THREE_ADMINS, error: null },
+      'user_roles#2': { data: [{ user_id: 'u1' }], error: null },
+      officials: { data: [], error: null },
+    })
+
+    const admins = await listTenantAdmins(TENANT_ID, 'standard') // cap 1
+
+    // u1 is support and takes no place; u2 gets the one place; u3 is past it.
+    expect(admins.map((a) => a.countsTowardCap)).toEqual([false, true, true])
+    expect(admins.map((a) => a.lockedOut)).toEqual([false, false, true])
+    expect(adminPlacesUsed(admins)).toBe(2)
+  })
+
+  // u1 is the customer's one admin, u2 is support who joined later. Fresh
+  // mock per call: each isAdminWithinCap reads user_roles twice.
+  function mockFullStandardWithSupport() {
+    mockService({
+      user_roles: { data: THREE_ADMINS.slice(0, 2), error: null },
+      'user_roles#2': { data: [{ user_id: 'u2' }], error: null },
+      officials: { data: [], error: null },
+    })
+  }
+
+  it('admits support on a full Standard tenant', async () => {
+    mockFullStandardWithSupport()
+    expect(await isAdminWithinCap('u2', TENANT_ID, 'standard')).toBe(true)
+  })
+
+  it('keeps the customer admin in when support joins', async () => {
+    mockFullStandardWithSupport()
+    expect(await isAdminWithinCap('u1', TENANT_ID, 'standard')).toBe(true)
+  })
+
+  it('counts everyone when the system admin lookup fails, the pre-B47 rule', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockService({
+      user_roles: { data: THREE_ADMINS, error: null },
+      'user_roles#2': { data: null, error: { message: 'boom' } },
+      officials: { data: [], error: null },
+    })
+
+    const admins = await listTenantAdmins(TENANT_ID, 'standard')
+
+    expect(admins.every((a) => a.countsTowardCap)).toBe(true)
+    expect(admins.map((a) => a.lockedOut)).toEqual([false, true, true])
+    expect(consoleSpy).toHaveBeenCalled()
   })
 })
 

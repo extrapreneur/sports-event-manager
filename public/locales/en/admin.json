@@ -831,6 +831,8 @@
     "addAdminPhone": "Phone number",
     "addAdminHint": "They sign in with this number. If they already have an account, it is reused.",
     "adminAddedOn": "Added {{date}}",
+    "adminSupport": "Support",
+    "adminSupportHint": "System admin. Uses none of the tenant’s admin places.",
     "adminLockedOut": "No access",
     "adminLockedOutHint": "Outside the tier’s admin limit. Raise the tier or remove an earlier admin to restore access.",
     "adminUnknownName": "Name not registered",

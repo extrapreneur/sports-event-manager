@@ -29,10 +29,19 @@ export type TenantAdmin = {
   name: string | null
   phone: string | null
   createdAt: string
-  // False when this row falls outside the tenant's current tier cap: it is
+  // True when this row falls outside the tenant's current tier cap: it is
   // still a tenant_admin row, but the login guard refuses it. Only ever true
   // for rows past the cap, which today means after a tier downgrade.
   lockedOut: boolean
+  // B47: false for a system admin (support) who granted themselves
+  // tenant_admin here. Their row uses none of the tenant's places and is
+  // never locked out. grant_tenant_admin (20261211133703) counts the same way.
+  countsTowardCap: boolean
+}
+
+// How many of the tenant's admin places are in use. Support's rows are not.
+export function adminPlacesUsed(admins: TenantAdmin[]): number {
+  return admins.filter((admin) => admin.countsTowardCap).length
 }
 
 // Every tenant_admin of a tenant, oldest first, each flagged with whether the
@@ -90,16 +99,40 @@ export async function listTenantAdmins(tenantId: string, tier: string): Promise<
     (rosterRows ?? []).map((row) => [row.user_id, { name: row.name, phone: row.phone }])
   )
 
-  const cap = maxTenantAdmins(tier)
+  // B47: which of these admins are system admins. Any tenant_id, because
+  // pre-0021 system_admin rows carried one and is_system_admin() accepts them.
+  const { data: systemAdminRows, error: systemAdminError } = await service
+    .from('user_roles')
+    .select('user_id')
+    .eq('role', 'system_admin')
+    .in('user_id', userIds)
 
-  return rows.map((row, index) => {
+  if (systemAdminError) {
+    // Fail towards the stricter rule: everyone counts, as before B47. Support
+    // may be locked out of a full Standard tenant, but no customer admin is.
+    logger.error('Failed to look up system admins among tenant admins', systemAdminError, {
+      tenantId,
+    })
+  }
+
+  const systemAdminIds = new Set((systemAdminRows ?? []).map((row) => row.user_id))
+
+  const cap = maxTenantAdmins(tier)
+  let counted = 0
+
+  return rows.map((row) => {
     const entry = roster.get(row.user_id)
+    const countsTowardCap = !systemAdminIds.has(row.user_id)
+    // Places go to counted admins in (created_at, id) order. A system admin
+    // takes none and is never locked out.
+    const lockedOut = countsTowardCap && counted++ >= cap
     return {
       userId: row.user_id,
       name: entry?.name ?? null,
       phone: entry?.phone ?? null,
       createdAt: row.created_at,
-      lockedOut: index >= cap,
+      lockedOut,
+      countsTowardCap,
     }
   })
 }
