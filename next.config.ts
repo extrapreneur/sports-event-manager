@@ -83,5 +83,7 @@ export default withSentryConfig(nextConfig, {
   silent: true,
   widenClientFileUpload: true,
   // Routes browser Sentry requests through our own domain, avoiding ad-blockers.
+  // src/proxy.ts excludes this exact path in its matcher (B50). Renaming it, or
+  // setting it to true (a random path per build), silently undoes that.
   tunnelRoute: '/monitoring',
 })
