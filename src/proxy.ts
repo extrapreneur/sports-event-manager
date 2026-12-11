@@ -87,7 +87,8 @@ export async function proxy(request: NextRequest) {
   // that can lead to a page must come from passThrough(): the one made at the
   // top of this function forwards no nonce, which is why supabaseResponse is
   // replaced here and setAll uses passThrough() too. withCsp() adds the
-  // header the browser enforces.
+  // header the browser enforces; a response built here instead of
+  // supabaseResponse goes through withSession(), which adds the cookies too.
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
   const csp = buildCsp({
     nonce,
@@ -109,6 +110,14 @@ export async function proxy(request: NextRequest) {
   const withCsp = (response: NextResponse) => {
     response.headers.set(cspHeader, csp)
     return response
+  }
+  // B49: setAll writes rotated (or cleared) cookies onto supabaseResponse.
+  // A response built here instead must carry them, or the browser keeps a
+  // refresh token Supabase has already rotated. Reads supabaseResponse at
+  // call time: setAll reassigns it.
+  const withSession = (response: NextResponse) => {
+    supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie))
+    return withCsp(response)
   }
 
   supabaseResponse = passThrough()
@@ -182,14 +191,14 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublicPath) {
     // For API routes, return 401 JSON instead of redirecting to login HTML
     if (pathname.startsWith('/api/')) {
-      return withCsp(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      return withSession(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
     }
-    return withCsp(NextResponse.redirect(new URL('/login', request.url)))
+    return withSession(NextResponse.redirect(new URL('/login', request.url)))
   }
 
   // Logged-in users have no business on the login page — send them to role routing
   if (user && pathname === '/login') {
-    return withCsp(NextResponse.redirect(new URL('/', request.url)))
+    return withSession(NextResponse.redirect(new URL('/', request.url)))
   }
 
   return withCsp(supabaseResponse)
