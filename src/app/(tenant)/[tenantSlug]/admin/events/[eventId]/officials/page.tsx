@@ -6,7 +6,7 @@ import OfficialsList from './_components/officials-list'
 import { checkReadCeiling } from '@/lib/db/bounded-read'
 import { fetchOfficialDetail, type OfficialDetail } from '@/lib/scheduling/official-detail'
 import { getUserLanguage } from '@/lib/i18n/user-language'
-import { listTenantAdmins } from '@/lib/auth/tenant-admins'
+import { listTenantAdmins, adminPlacesUsed } from '@/lib/auth/tenant-admins'
 import { maxTenantAdmins } from '@/lib/tiers/features'
 import { fetchIceContactsByUserId } from '@/lib/ice-contact-read'
 
@@ -95,11 +95,12 @@ export default async function OfficialsPage({ params }: Props) {
   const language = await getUserLanguage()
 
   // N27: who on the roster is an admin, and the tier's cap. Every
-  // tenant_admin row counts toward the cap, locked-out ones included —
-  // grant_tenant_admin counts them the same way, so a button enabled here is
-  // one the RPC will not refuse for being full.
+  // tenant_admin row counts toward the cap, locked-out ones included, except
+  // support's own (B47) — grant_tenant_admin counts them the same way, so a
+  // button enabled here is one the RPC will not refuse for being full.
   const admins = await listTenantAdmins(tenant.id, tenant.tier)
   const adminUserIds = admins.map((a) => a.userId)
+  const adminPlaces = adminPlacesUsed(admins)
   const adminCap = maxTenantAdmins(tenant.tier)
 
   const details = new Map<string, OfficialDetail>(
@@ -136,6 +137,7 @@ export default async function OfficialsPage({ params }: Props) {
         language={language}
         adminUserIds={adminUserIds}
         adminCap={adminCap}
+        adminPlacesUsed={adminPlaces}
         tier={tenant.tier}
         candidates={candidates}
         iceContacts={iceContacts}

@@ -831,6 +831,8 @@
     "addAdminPhone": "Telefonnummer",
     "addAdminHint": "Personen loggar in med det här numret. Finns kontot redan återanvänds det.",
     "adminAddedOn": "Tillagd {{date}}",
+    "adminSupport": "Support",
+    "adminSupportHint": "Systemadministratör. Använder ingen av kundens administratörsplatser.",
     "adminLockedOut": "Ingen åtkomst",
     "adminLockedOutHint": "Utanför nivåns gräns för administratörer. Höj nivån eller ta bort en tidigare administratör för att återställa åtkomsten.",
     "adminUnknownName": "Namn saknas",
