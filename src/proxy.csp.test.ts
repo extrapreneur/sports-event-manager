@@ -39,6 +39,21 @@ function mockSessionRefresh(cookie: { name: string; value: string }) {
   )
 }
 
+/** A failed refresh: setAll clears the cookie and getClaims returns no user. */
+function mockSessionCleared(name: string) {
+  vi.mocked(createServerClient).mockImplementation(
+    (_url, _key, options) =>
+      ({
+        auth: {
+          getClaims: vi.fn(async () => {
+            options.cookies.setAll?.([{ name, value: '', options: { path: '/', maxAge: 0 } }], {})
+            return { data: null, error: null }
+          }),
+        },
+      }) as never
+  )
+}
+
 function nonceIn(csp: string | null): string | undefined {
   return csp?.match(/'nonce-([^']+)'/)?.[1]
 }
@@ -76,6 +91,38 @@ describe('proxy — CSP on the auth responses', () => {
 
     expect(res.headers.get('location')).toBe('http://localhost/')
     expect(nonceIn(res.headers.get(CSP_HEADER))).toBeTruthy()
+  })
+})
+
+describe('proxy — session cookies on the auth responses (B49)', () => {
+  // setAll writes the rotated or cleared cookies onto supabaseResponse. A
+  // response built here instead must carry them, or the browser keeps a
+  // refresh token Supabase has already rotated.
+  it('carries the rotated cookie on the redirect away from /login', async () => {
+    mockSessionRefresh({ name: 'sb-test-auth-token', value: 'rotated' })
+
+    const res = await proxy(requestFor('/login'))
+
+    expect(res.headers.get('location')).toBe('http://localhost/')
+    expect(res.cookies.get('sb-test-auth-token')?.value).toBe('rotated')
+  })
+
+  it('carries the cleared cookie on the redirect to /login', async () => {
+    mockSessionCleared('sb-test-auth-token')
+
+    const res = await proxy(requestFor('/dashboard'))
+
+    expect(res.headers.get('location')).toBe('http://localhost/login')
+    expect(res.cookies.get('sb-test-auth-token')).toMatchObject({ value: '', maxAge: 0 })
+  })
+
+  it('carries the cleared cookie on the 401 for an API path', async () => {
+    mockSessionCleared('sb-test-auth-token')
+
+    const res = await proxy(requestFor('/api/tenants'))
+
+    expect(res.status).toBe(401)
+    expect(res.cookies.get('sb-test-auth-token')).toMatchObject({ value: '', maxAge: 0 })
   })
 })
 
