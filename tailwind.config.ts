@@ -28,8 +28,9 @@ const config: Config = {
           'primary-hover': 'hsl(var(--tenant-primary-hover))',
           'primary-tint': 'hsl(var(--tenant-primary-tint))',
           'primary-tint-text': 'hsl(var(--tenant-primary-tint-text))',
-          // 28% primary against white — a stronger version of the card ring
-          // (16%, see .card-surface in globals.css), used as its hover tone.
+          // 28% primary against white: the border clickable cards take on
+          // hover. At rest a card's border is transparent (.card-surface in
+          // globals.css), so this is where the tenant colour shows.
           'primary-edge': 'color-mix(in srgb, hsl(var(--tenant-primary)) 28%, white)',
           secondary: 'hsl(var(--tenant-secondary))',
           'accent-tint': 'hsl(var(--tenant-accent-tint))',
