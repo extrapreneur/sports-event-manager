@@ -207,8 +207,7 @@ These are reasoned from code, not run. The click-through in §5 is what confirms
 **N83 ships as two separate PRs, each with its own branch, merge to `main` and prod
 deploy. PR 2 does not start until PR 1 is in prod.** "Dev" below is the dev
 _environment_, not a branch. Our flow: a merge to `main` deploys to dev automatically;
-prod is Actions → Deploy to prod → Run workflow on `main`. Branches are not deployed to
-dev, so the dev check happens after the merge, before the prod deploy.
+prod is Actions → Deploy to prod → Run workflow on `main`. We don't deploy branches to dev: Deploy to dev can run on a branch from the Actions UI, but that run also does `supabase db push` against the shared dev database. So the dev check happens after the merge, before the prod deploy.
 
 **The tournament link only works in prod.** Dev still points at the old tournament
 address (known, not caused by N83), so check the tournament link in prod only.

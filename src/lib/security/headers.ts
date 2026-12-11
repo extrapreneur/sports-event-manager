@@ -16,18 +16,15 @@
  * (health, cron, JWKS, engine, OTP) get only the static policy below: all are
  * route handlers that never render HTML.
  *
- * DURING THE TRIAL THE STATIC POLICY IS STILL THE ENFORCED ONE
- * While enforceCsp is false the nonce policy is Report-Only, so
- * buildSecurityHeaders keeps emitting the old B33 policy (buildStaticCsp,
- * script-src 'self' 'unsafe-inline') as the enforced Content-Security-Policy.
- * Browsers enforce one policy and report on the other independently, so
- * script origins, connect-src, img-src, form-action, base-uri and object-src
- * stay enforced throughout. The change that flips enforceCsp keeps
- * buildStaticCsp in next.config.ts and only flips enforceCsp. The proxy's
- * early returns, sw.js, the manifest and static files never reach the nonce
- * code, so the static policy stays their only CSP. On proxied responses the
- * proxy's Content-Security-Policy replaces the config one (same header name,
- * proxy value wins), so the nonce policy is the one a page gets.
+ * THE STATIC POLICY IS THE ENFORCED FALLBACK
+ * The nonce policy is enforced (enforceCsp is true). buildSecurityHeaders
+ * still emits the older B33 policy (buildStaticCsp, script-src 'self'
+ * 'unsafe-inline') as Content-Security-Policy from next.config.ts, for
+ * responses the proxy does not handle: its early returns, sw.js, the manifest
+ * and static files never reach the nonce code, so the static policy is their
+ * only CSP. On proxied responses the proxy's Content-Security-Policy replaces
+ * the config one (same header name, proxy value wins), so the nonce policy is
+ * the one a page gets.
  *
  * The nonce only works while every page renders dynamically. A statically
  * rendered page gets no nonce on its scripts, and 'strict-dynamic' blocks
@@ -37,7 +34,7 @@
  * ROLLOUT AND THE enforceCsp SWITCH
  * A wrong directive breaks login or scheduling for everyone, so each CSP
  * change ships as Report-Only first. The static B33 policy did (PR #469,
- * enforced 2026-12-03); the nonce policy does the same. Violations report to
+ * enforced 2026-12-03); the nonce policy did the same before it was enforced. Violations report to
  * Sentry (security endpoint derived from the DSN). The switch is the
  * `enforceCsp` constant below; set it back to false to trial a new external
  * origin if unsure.
@@ -146,8 +143,9 @@ export function buildCsp(input: CspInput): string {
 }
 
 /**
- * The static B33 policy, enforced during the nonce trial. 'unsafe-inline' for
- * Next's inline bootstrap scripts, which a static header cannot nonce.
+ * The static B33 policy, the enforced fallback for responses the proxy does
+ * not handle. 'unsafe-inline' for Next's inline bootstrap scripts, which a
+ * static header cannot nonce.
  */
 export function buildStaticCsp(input: SecurityHeaderInput): string {
   return buildPolicy(input, ["'self'", "'unsafe-inline'", input.isDev && "'unsafe-eval'"])
@@ -155,9 +153,8 @@ export function buildStaticCsp(input: SecurityHeaderInput): string {
 
 export function buildSecurityHeaders(input: SecurityHeaderInput): Header[] {
   const headers: Header[] = [
-    // Enforced while the nonce policy is Report-Only. Stays after the flip too,
-    // as the policy for responses the proxy does not touch; see the module
-    // comment.
+    // The fallback for responses the proxy does not handle; on pages the
+    // proxy's nonce policy replaces it. See the module comment.
     { key: 'Content-Security-Policy', value: buildStaticCsp(input) },
     // Browsers ignore frame-ancestors in a Report-Only policy, so this is
     // what stops clickjacking whenever the CSP is not enforced. Also covers
