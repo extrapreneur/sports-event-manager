@@ -116,8 +116,9 @@ describe('buildStaticCsp', () => {
 describe('buildSecurityHeaders', () => {
   const keys = (h: { key: string }[]) => h.map((x) => x.key)
 
-  it('enforces the static B33 policy while the nonce policy is Report-Only', () => {
-    expect(enforceCsp).toBe(false)
+  // Kept after the N83 flip: the proxy's nonce policy replaces this one on pages,
+  // and it stays the fallback for proxy early returns and matcher-excluded files.
+  it('emits the static B33 policy as the config fallback', () => {
     const headers = buildSecurityHeaders(PROD)
     const csp = headers.find((h) => h.key === 'Content-Security-Policy')
     expect(csp?.value).toBe(buildStaticCsp(PROD))
@@ -148,9 +149,9 @@ describe('buildSecurityHeaders', () => {
 })
 
 describe('enforceCsp', () => {
-  // N83 rollout: the nonce policy ships Report-Only first, as B33 did.
-  // Flip to true in a separate change once dev and prod show no reports.
-  it('is off while the nonce policy runs Report-Only', () => {
-    expect(enforceCsp).toBe(false)
+  // N83 PR 2: Report-Only ran clean on dev and prod (2026-12-10), so the
+  // nonce policy is enforced. Set back to false only to trial a new origin.
+  it('is on: the nonce policy is enforced', () => {
+    expect(enforceCsp).toBe(true)
   })
 })

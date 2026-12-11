@@ -78,8 +78,8 @@ export async function proxy(request: NextRequest) {
   }
 
   // N83: nonce-based CSP. A page returned early from above gets ONLY the old
-  // static policy (from next.config.ts): no nonce and no nonce/Report-Only
-  // policy, so it silently misses the nonce policy. Any new early return must
+  // static policy (from next.config.ts): no nonce, so it silently misses the
+  // nonce policy. Any new early return must
   // therefore be non-HTML, or move below this point.
   //
   // Next reads the nonce from the CSP header of the FORWARDED REQUEST, not
