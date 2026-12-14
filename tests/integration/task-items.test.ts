@@ -39,6 +39,8 @@ describe('task items (N86)', () => {
   let otherTenantId: string
   let eventId: string
   let stageId: string
+  let otherEventId: string
+  let otherStageId: string
   let adminClient: Client
   let otherTenantAdminClient: Client
   let assigneeClient: Client
@@ -177,6 +179,33 @@ describe('task items (N86)', () => {
     if (stageError) throw stageError
     stageId = stage.id
 
+    const { data: otherEvent, error: otherEventError } = await admin()
+      .from('events')
+      .insert({
+        tenant_id: otherTenantId,
+        name: 'Other Checklist Race',
+        event_type: 'race',
+        start_date: '2026-12-01',
+        end_date: '2026-12-01',
+      })
+      .select('id')
+      .single()
+    if (otherEventError) throw otherEventError
+    otherEventId = otherEvent.id
+
+    const { data: otherStage, error: otherStageError } = await admin()
+      .from('event_stages')
+      .insert({
+        tenant_id: otherTenantId,
+        event_id: otherEventId,
+        name: 'Day 1',
+        stage_type: 'race',
+      })
+      .select('id')
+      .single()
+    if (otherStageError) throw otherStageError
+    otherStageId = otherStage.id
+
     const tenantAdmin = await createUserWithRole(tenantId, 'tenant_admin')
     adminClient = await signInAsClient(tenantAdmin.phone, '000000')
     const otherAdmin = await createUserWithRole(otherTenantId, 'tenant_admin')
@@ -186,7 +215,7 @@ describe('task items (N86)', () => {
     assigneeClient = await signInAsClient(assignee.phone, '000000')
     assigneeOfficialId = await officialIdFor(assignee.userId)
 
-    // Assigned to other tasks only.
+    // Assigned to other tasks only (set up per test where it matters).
     const colleague = await createUserWithRole(tenantId, 'official')
     colleagueClient = await signInAsClient(colleague.phone, '000000')
     colleagueOfficialId = await officialIdFor(colleague.userId)
@@ -315,14 +344,36 @@ describe('task items (N86)', () => {
       expect(otherError?.code).toBe('42501')
     })
 
+    it('does not let another tenant’s admin edit a task by id from their own tenant', async () => {
+      const victim = await createTaskWithItems(['Cones', 'Tape'])
+      const itemsBefore = await itemsOf(victim.id)
+      const taskBefore = await taskOf(victim.id)
+
+      // The caller is a real admin of their own tenant and passes their own
+      // event and stage, so the tenant checks pass. p_assignee_ids must be []
+      // or the confirmed-official check (22023) would fire first. P0002 comes
+      // from save_task's tenant-scoped UPDATE, not from save_task_items.
+      const { error } = await otherTenantAdminClient.rpc(
+        'save_task_with_items',
+        saveArgs({
+          p_tenant_id: otherTenantId,
+          p_event_id: otherEventId,
+          p_stage_id: otherStageId,
+          p_task_id: victim.id,
+          p_name: 'Hijacked',
+          p_assignee_ids: [],
+          p_items: itemsBefore.map((i) => ({ id: i.id, label: 'Hijacked label' })),
+        })
+      )
+      expect(error?.code).toBe('P0002')
+
+      expect(await taskOf(victim.id)).toEqual(taskBefore)
+      expect(await itemsOf(victim.id)).toEqual(itemsBefore)
+    })
+
     it('gives no one but the wrapper access to save_task_items', async () => {
       const created = await createTaskWithItems(['Cones'])
-      const { error } = await (
-        adminClient.rpc as unknown as (
-          fn: string,
-          args: Record<string, unknown>
-        ) => Promise<{ error: { code: string } | null }>
-      )('save_task_items', {
+      const { error } = await adminClient.rpc('save_task_items', {
         p_tenant_id: tenantId,
         p_event_id: eventId,
         p_task_id: created.id,
@@ -443,9 +494,12 @@ describe('task items (N86)', () => {
     })
 
     it('refuses officials not on the task and other tenants, and an unknown item', async () => {
+      // The colleague is an assignee elsewhere in the same event, just not here.
+      await save({ p_assignee_ids: [colleagueOfficialId], p_items: [{ label: 'Elsewhere' }] })
       const created = await createTaskWithItems(['Cones'])
       const [cones] = created.item_ids
 
+      // outsider: on no task; colleague: assignee elsewhere in the same event.
       for (const client of [outsiderClient, colleagueClient, otherTenantAdminClient]) {
         const { error } = await client.rpc('set_task_item_ticked', {
           p_item_id: cones,
@@ -506,6 +560,12 @@ describe('task items (N86)', () => {
         .select('id')
         .eq('task_id', created.id)
       expect(asAdmin).toHaveLength(1)
+
+      const { data: asOtherAdmin } = await otherTenantAdminClient
+        .from('task_item_events')
+        .select('id')
+        .eq('task_id', created.id)
+      expect(asOtherAdmin).toEqual([])
     })
   })
 
@@ -513,8 +573,39 @@ describe('task items (N86)', () => {
     it('gives admins and officials no direct write on the three tables', async () => {
       const created = await createTaskWithItems(['Cones'])
       const [cones] = created.item_ids
+      await tick(assigneeClient, cones)
 
       for (const client of [adminClient, assigneeClient]) {
+        const { error: updateItem } = await client
+          .from('task_items')
+          .update({ label: 'Changed' })
+          .eq('id', cones)
+        expect(updateItem?.code).toBe('42501')
+
+        const { error: updateTick } = await client
+          .from('task_item_ticks')
+          .update({ ticked_by_name: 'Forged' })
+          .eq('item_id', cones)
+        expect(updateTick?.code).toBe('42501')
+
+        const { error: deleteTick } = await client
+          .from('task_item_ticks')
+          .delete()
+          .eq('item_id', cones)
+        expect(deleteTick?.code).toBe('42501')
+
+        const { error: updateEvent } = await client
+          .from('task_item_events')
+          .update({ actor_name: 'Forged' })
+          .eq('item_id', cones)
+        expect(updateEvent?.code).toBe('42501')
+
+        const { error: deleteEvent } = await client
+          .from('task_item_events')
+          .delete()
+          .eq('item_id', cones)
+        expect(deleteEvent?.code).toBe('42501')
+
         const { error: insertItem } = await client.from('task_items').insert({
           tenant_id: tenantId,
           event_id: eventId,
@@ -545,14 +636,19 @@ describe('task items (N86)', () => {
         expect(insertEvent?.code).toBe('42501')
       }
 
-      expect(await itemsOf(created.id)).toHaveLength(1)
-      expect(await tickedIdsOf(created.id)).toEqual([])
+      expect((await itemsOf(created.id)).map((i) => i.label)).toEqual(['Cones'])
+      expect(await tickedIdsOf(created.id)).toEqual([cones])
+      expect(await itemEventsOf(created.id)).toEqual([
+        { item_id: cones, action: 'ticked', actor_name: 'Test Official' },
+      ])
     })
   })
 
   describe('archive lock', () => {
-    it('refuses saving items and ticking on an archived event', async () => {
-      const created = await createTaskWithItems(['Cones'])
+    it('locks items, ticks and the trail on an archived event, for every writer', async () => {
+      const created = await createTaskWithItems(['Cones', 'Tape'])
+      const [cones, tape] = created.item_ids
+      await tick(assigneeClient, cones)
       await admin().from('events').update({ status: 'archived' }).eq('id', eventId)
       try {
         const { error: tickError } = await assigneeClient.rpc('set_task_item_ticked', {
@@ -566,10 +662,42 @@ describe('task items (N86)', () => {
           saveArgs({ p_task_id: created.id, p_items: [{ label: 'Late item' }] })
         )
         expect(saveError?.code).toBe('P0004')
+
+        // The trigger fires for service_role too.
+        const { error: insertItem } = await admin().from('task_items').insert({
+          tenant_id: tenantId,
+          event_id: eventId,
+          task_id: created.id,
+          label: 'Late direct item',
+          position: 9,
+        })
+        expect(insertItem?.code).toBe('P0004')
+
+        const { error: updateItem } = await admin()
+          .from('task_items')
+          .update({ label: 'Changed' })
+          .eq('id', cones)
+        expect(updateItem?.code).toBe('P0004')
+
+        const { error: insertEvent } = await admin().from('task_item_events').insert({
+          tenant_id: tenantId,
+          event_id: eventId,
+          task_id: created.id,
+          item_id: tape,
+          action: 'ticked',
+        })
+        expect(insertEvent?.code).toBe('P0004')
+
+        const { error: deleteTick } = await admin()
+          .from('task_item_ticks')
+          .delete()
+          .eq('item_id', cones)
+        expect(deleteTick?.code).toBe('P0004')
       } finally {
         await admin().from('events').update({ status: 'draft' }).eq('id', eventId)
       }
-      expect((await itemsOf(created.id)).map((i) => i.label)).toEqual(['Cones'])
+      expect((await itemsOf(created.id)).map((i) => i.label)).toEqual(['Cones', 'Tape'])
+      expect(await tickedIdsOf(created.id)).toEqual([cones])
     })
   })
 })

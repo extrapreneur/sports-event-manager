@@ -141,8 +141,13 @@ to authenticated, service_role;
 -- (the integration suite, and any server-side read that bypasses RLS by
 -- design) fails 42501 locally while working fine on dev and prod.
 --
--- Granted here rather than by amending those migrations: they are already
--- applied everywhere, and hosted projects need nothing added.
+-- Granted here rather than by amending those migrations. The N23 and N72
+-- migrations were already applied everywhere when their grants were added
+-- here; N86's are here for the same underlying reason: hosted Supabase
+-- supplies service_role automatically and a local `supabase db reset` does
+-- not. Keeping every service_role grant in this one place keeps the
+-- migrations matching the hosted defaults, and hosted projects need nothing
+-- added.
 
 grant select, insert, update, delete on table
   public.checklist_item_checks,
