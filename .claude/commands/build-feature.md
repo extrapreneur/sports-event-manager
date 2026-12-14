@@ -1,8 +1,8 @@
 Context:
-@context.md
-@skills/supabase-core.md
-@skills/auth-flow.md
-@skills/ui-system.md
+@.claude/context.md
+@.claude/skills/supabase-core.md
+@.claude/skills/auth-flow.md
+@.claude/skills/ui-system.md
 
 Plan first (before anything else):
 

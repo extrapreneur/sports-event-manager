@@ -56,11 +56,14 @@ STORAGE:
 
 TYPES:
 
-- Generated types: src/types/database.ts (run: npm run db:types after migrations)
+- Generated types: src/types/database.ts. Until the migration has reached dev,
+  run `supabase gen types --local` and patch that change into
+  the file by hand. Once the migration has reached dev, `npm run db:types`
+  regenerates it. Details: .claude/reference/migrations.md
 - Never overload an RPC (two signatures → PGRST203); `revoke from public` alone
   does not block anon/authenticated — revoke from those roles explicitly
 - App aliases: src/types/app.ts — Row, Insert, Update types per table + enum types
-- After any migration: regenerate types and update app.ts, remove temporary any casts
+- After any migration: update database.ts as above, update app.ts, remove temporary any casts
 
 MIGRATIONS:
 
