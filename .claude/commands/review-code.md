@@ -1,7 +1,7 @@
 Context:
-@context.md
-@skills/supabase-core.md
-@skills/auth-flow.md
+@.claude/context.md
+@.claude/skills/supabase-core.md
+@.claude/skills/auth-flow.md
 
 Review the current diff (uncommitted changes; if none, diff against main): {{selection}}
 

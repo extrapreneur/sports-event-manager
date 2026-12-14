@@ -136,8 +136,8 @@ types are regenerated. Constraints on that proposal, if adopted:
   in place means dev has the old version recorded, so a later `db push`
   never reapplies the edit and dev silently diverges from what the file on
   disk says. Same shape as the F-REL-09 schema drift incident.
-- **This only fixes dev's ordering, not prod's.** Prod is deployed via tag
-  or manual `workflow_dispatch`, never at write-time, so prod's ceiling is
+- **This only fixes dev's ordering, not prod's.** Prod is deployed via
+  manual `workflow_dispatch` on main, never at write-time, so prod's ceiling is
   still set by merge order onto `main` regardless of this proposal. A
   migration can still strand on prod even with early-push adopted for dev;
   merge sequencing for migrations still pending merge has to be decided by
@@ -150,8 +150,8 @@ ordering check above is implemented so far.
 
 1. `supabase migration new <descriptive_name>` — creates the file under `supabase/migrations/` with a timestamp prefix
 2. Write the SQL, then test locally: `supabase db reset` (replays all migrations against the local Docker stack)
-3. Apply to dev: `supabase link --project-ref lhflutwvwvzawzbcuwup` then `supabase db push`
-4. Apply to prod: `supabase link --project-ref rauvaxuypujbeintnnoe` then `supabase db push`
+3. Apply to dev: don't push by hand — `deploy-dev.yml` runs `supabase db push` on every merge to main
+4. Apply to prod: don't push by hand — `deploy-prod.yml` runs `supabase db push` behind approval and the prod-snapshot check
 
 **Don't use the MCP `apply_migration` tool for normal migrations.** It writes its own ledger row with a `YYYYMMDDHHMMSS` version instead of reusing the migration file's own prefix, which creates an invisible duplicate if the same file is later applied via `db push` (or vice versa) — this caused a multi-hour cleanup on 2026-08-25 (mismatched `schema_migrations` history broke `supabase db pull` on both dev and prod). MCP/manual SQL execution is still fine for one-off inspection, verification queries, and the intentionally-manual files in `supabase/prod-manual-migrations/` (see below) — just not for applying a numbered migration file.
 
@@ -357,12 +357,17 @@ touched.
 
 ## After any DB migration
 
-1. Run `npm run db:types` — regenerates `src/types/database.ts`
+1. Update `src/types/database.ts`. Until the migration has reached dev,
+   run `supabase gen types --local` and patch that change into
+   the dev-generated file by hand (see "`--local` vs dev types" below). After
+   the migration has reached dev, `npm run db:types` regenerates it
 2. Update `src/types/app.ts` manually with aliases for any new tables
    (Row, Insert, Update types) and any new enum/status types matching
    CHECK constraints
 3. Remove any temporary `any` casts that were placed pending types
-4. Run the migration on **both dev and prod** Supabase projects
+4. The migration reaches **both dev and prod** through the deploy workflows —
+   don't push by hand. After the deploy, verify against `information_schema`,
+   because `db push` silently skips a colliding number with "up to date"
 5. **A new tenant table** (has `tenant_id`, or a foreign key to one) must be
    added to `supabase/tenant-restore-tables.txt` as `restore` or `keep-live`
    (N25: what a single-tenant restore does with it). The integration job

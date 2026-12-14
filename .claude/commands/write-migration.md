@@ -1,6 +1,6 @@
 Context:
-@context.md
-@skills/supabase-core.md
+@.claude/context.md
+@.claude/skills/supabase-core.md
 
 Plan first (before anything else):
 
@@ -11,6 +11,10 @@ Plan first (before anything else):
   not entering is the failure mode this guards against.
 - Then explore, and present the plan for approval via ExitPlanMode. No edits,
   migrations or commands that change state until the plan is approved.
+
+Read `.claude/reference/migrations.md` before writing anything. It is the
+source of truth for function grants, tenant-restore-tables.txt, early push,
+RPC return shapes and prod snapshots; the rules below are a summary.
 
 Project setup:
 
@@ -80,6 +84,10 @@ RLS rules (mandatory for new tables):
 - ALTER TABLE ... ENABLE ROW LEVEL SECURITY
 - Admin write policy: USING (public.get_user_role(tenant_id) = 'tenant_admin' OR public.is_system_admin())
 - Member read policy: USING (public.get_user_role(tenant_id) IS NOT NULL OR public.is_system_admin())
+- Event-scoped tables (have `event_id`, or reach an event through a work area) use
+  `event_member_read_<table>` instead of the member read policy:
+  `USING (public.can_read_event(tenant_id, event_id))` — officials must not read
+  another event's data in the same tenant (N23)
 - Never use IN ('tenant_admin', 'system_admin') — use get_user_role() + is_system_admin() instead
 - Use DROP POLICY IF EXISTS before CREATE POLICY
 
@@ -93,11 +101,22 @@ Schema conventions:
 After generating, remind user to:
 
 1. Verify the Forward-fix block is filled in with real values, not placeholders
-2. Run npm run db:types to regenerate src/types/database.ts
+2. Update src/types/database.ts following the types process in
+   .claude/reference/migrations.md (`supabase gen types --local`, then patch
+   the change into the dev-generated file by hand)
 3. Update src/types/app.ts with any new Row/Insert/Update aliases
-4. Apply to both dev and prod Supabase projects, then verify against
-   information_schema — `db push` silently skips a colliding number with
-   "up to date"
+4. Do not push to dev or prod by hand — the deploy workflows run
+   `supabase db push` (prod behind approval and the snapshot check). After a
+   deploy, verify against information_schema — `db push` silently skips a
+   colliding number with "up to date"
+5. If /fix-bug handed over a test: run `supabase db reset`, then
+   `npm run test:integration -- <that file>`; it must pass
+6. A new tenant table goes in `supabase/tenant-restore-tables.txt` as
+   `restore` or `keep-live` (the integration job fails otherwise)
+7. A new function the app calls through the user client needs
+   `grant execute … to authenticated` (otherwise 42501 on first call).
+   Service-role-only and trigger functions need none. Other cases:
+   "Function grants" in .claude/reference/migrations.md
 
 Output:
 
