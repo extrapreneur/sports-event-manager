@@ -42,6 +42,9 @@ sms_queue                      keep-live   # restoring re-sends SMS already deli
 sms_usage                      keep-live   # billing record; restoring undercounts the monthly cap
 task_assignees                 restore
 task_events                    keep-live   # write-once audit trail of task ticks (N72)
+task_item_events               keep-live   # write-once audit trail of task item ticks (N86)
+task_item_ticks                restore
+task_items                     restore
 tasks                          restore
 tenants                        restore
 user_roles                     restore

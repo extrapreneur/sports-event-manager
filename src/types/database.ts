@@ -1289,6 +1289,174 @@ export type Database = {
           },
         ]
       }
+      task_item_events: {
+        Row: {
+          action: string
+          actor_name: string | null
+          actor_user_id: string | null
+          created_at: string
+          event_id: string
+          id: string
+          item_id: string
+          task_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          event_id: string
+          id?: string
+          item_id: string
+          task_id: string
+          tenant_id: string
+        }
+        Update: {
+          action?: string
+          actor_name?: string | null
+          actor_user_id?: string | null
+          created_at?: string
+          event_id?: string
+          id?: string
+          item_id?: string
+          task_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'task_item_events_event_tenant_fkey'
+            columns: ['event_id', 'tenant_id']
+            isOneToOne: false
+            referencedRelation: 'events'
+            referencedColumns: ['id', 'tenant_id']
+          },
+          {
+            foreignKeyName: 'task_item_events_item_fkey'
+            columns: ['item_id', 'task_id', 'event_id']
+            isOneToOne: false
+            referencedRelation: 'task_items'
+            referencedColumns: ['id', 'task_id', 'event_id']
+          },
+          {
+            foreignKeyName: 'task_item_events_tenant_id_fkey'
+            columns: ['tenant_id']
+            isOneToOne: false
+            referencedRelation: 'tenants'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      task_item_ticks: {
+        Row: {
+          event_id: string
+          item_id: string
+          task_id: string
+          tenant_id: string
+          ticked_at: string
+          ticked_by: string | null
+          ticked_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          event_id: string
+          item_id: string
+          task_id: string
+          tenant_id: string
+          ticked_at?: string
+          ticked_by?: string | null
+          ticked_by_name?: string | null
+        }
+        Update: {
+          event_id?: string
+          item_id?: string
+          task_id?: string
+          tenant_id?: string
+          ticked_at?: string
+          ticked_by?: string | null
+          ticked_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'task_item_ticks_event_tenant_fkey'
+            columns: ['event_id', 'tenant_id']
+            isOneToOne: false
+            referencedRelation: 'events'
+            referencedColumns: ['id', 'tenant_id']
+          },
+          {
+            foreignKeyName: 'task_item_ticks_item_fkey'
+            columns: ['item_id', 'task_id', 'event_id']
+            isOneToOne: false
+            referencedRelation: 'task_items'
+            referencedColumns: ['id', 'task_id', 'event_id']
+          },
+          {
+            foreignKeyName: 'task_item_ticks_tenant_id_fkey'
+            columns: ['tenant_id']
+            isOneToOne: false
+            referencedRelation: 'tenants'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      task_items: {
+        Row: {
+          created_at: string
+          event_id: string
+          id: string
+          label: string
+          position: number
+          task_id: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id: string
+          id?: string
+          label: string
+          position: number
+          task_id: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          id?: string
+          label?: string
+          position?: number
+          task_id?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'task_items_event_tenant_fkey'
+            columns: ['event_id', 'tenant_id']
+            isOneToOne: false
+            referencedRelation: 'events'
+            referencedColumns: ['id', 'tenant_id']
+          },
+          {
+            foreignKeyName: 'task_items_task_event_fkey'
+            columns: ['task_id', 'event_id']
+            isOneToOne: false
+            referencedRelation: 'tasks'
+            referencedColumns: ['id', 'event_id']
+          },
+          {
+            foreignKeyName: 'task_items_tenant_id_fkey'
+            columns: ['tenant_id']
+            isOneToOne: false
+            referencedRelation: 'tenants'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       tasks: {
         Row: {
           color: string | null
@@ -1907,6 +2075,32 @@ export type Database = {
         }
         Returns: Json
       }
+      save_task_items: {
+        Args: {
+          p_event_id: string
+          p_items: Json
+          p_task_id: string
+          p_tenant_id: string
+        }
+        Returns: Json
+      }
+      save_task_with_items: {
+        Args: {
+          p_assignee_ids: string[]
+          p_color: string
+          p_deadline: string
+          p_description: string
+          p_done: boolean
+          p_event_id: string
+          p_items: Json
+          p_name: string
+          p_stage_id: string
+          p_starts_at: string
+          p_task_id: string
+          p_tenant_id: string
+        }
+        Returns: Json
+      }
       scheduling_warning_counts: {
         Args: { p_event_id: string; p_tenant_id: string }
         Returns: {
@@ -1924,6 +2118,10 @@ export type Database = {
       }
       set_task_done: {
         Args: { p_done: boolean; p_task_id: string }
+        Returns: Json
+      }
+      set_task_item_ticked: {
+        Args: { p_item_id: string; p_ticked: boolean }
         Returns: Json
       }
       shares_event_with_caller: {
