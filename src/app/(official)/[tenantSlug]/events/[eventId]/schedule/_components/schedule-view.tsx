@@ -115,6 +115,8 @@ interface Props {
   /** N72: the tasks this official is assigned to, in the event. */
   myTasks?: MyTask[]
   myTasksStrings?: MyTasksStrings
+  /** The event is archived: My tasks shows its ticks greyed out. */
+  myTasksLocked?: boolean
 }
 
 function formatTime(ts: string, language?: string): string {
@@ -870,6 +872,7 @@ export function ScheduleView({
   eventDates,
   myTasks = [],
   myTasksStrings,
+  myTasksLocked = false,
 }: Props) {
   const [view, setView] = useState<View>('time')
   const [timeOffOpen, setTimeOffOpen] = useState(false)
@@ -1100,6 +1103,7 @@ export function ScheduleView({
           currentUserId={currentUserId}
           strings={myTasksStrings}
           checklistStrings={checklistStrings}
+          locked={myTasksLocked}
         />
       ) : null}
       {/* Time off expands in place rather than linking away. It belongs to the

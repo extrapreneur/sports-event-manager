@@ -71,6 +71,7 @@
     "infoSectionLinkInvalid": "Enter a web address starting with http:// or https://.",
     "infoSectionNeedsContent": "Add text, an image or a link.",
     "participantEntryGone": "That event is no longer on your account. Refresh the page.",
+    "taskDoneByItems": "This task is done when all its check-off items are ticked.",
     "taskStartAfterDeadline": "The start must be before the deadline."
   },
   "notFoundPage": {

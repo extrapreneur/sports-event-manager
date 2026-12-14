@@ -27,7 +27,7 @@ export default async function TasksPage({ params }: Props) {
 
   const { data: event } = await supabase
     .from('events')
-    .select('id')
+    .select('id, status')
     .eq('id', eventId)
     .eq('tenant_id', tenant.id)
     .maybeSingle()
@@ -55,6 +55,9 @@ export default async function TasksPage({ params }: Props) {
         stages={stages ?? []}
         tasks={items}
         officials={officials}
+        currentUserId={user.id}
+        // The layout's banner says why; here every tick and edit is greyed out.
+        locked={event.status === 'archived'}
       />
     </div>
   )

@@ -195,7 +195,7 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
 
   const { data: event } = await supabase
     .from('events')
-    .select('id, scheduling_granularity_min')
+    .select('id, scheduling_granularity_min, status')
     .eq('id', eventId)
     .eq('tenant_id', tenant.id)
     .maybeSingle()
@@ -380,6 +380,7 @@ export default async function SchedulingPage({ params, searchParams }: Props) {
             tasks={stageTasks}
             officials={taskOfficials}
             stageStart={selectedStage.start_time}
+            locked={event.status === 'archived'}
           />
         )}
       </div>

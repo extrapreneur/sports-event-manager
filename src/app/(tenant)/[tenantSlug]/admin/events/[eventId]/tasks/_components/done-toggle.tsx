@@ -15,9 +15,12 @@ import { setTaskDone } from '../actions'
 export function DoneToggle({
   tenantId,
   task,
+  locked = false,
 }: {
   tenantId: string
   task: { id: string; name: string; done: boolean }
+  /** An archived event: shown, greyed out, not clickable. */
+  locked?: boolean
 }) {
   const { t } = useTranslation('admin')
   const router = useRouter()
@@ -41,7 +44,7 @@ export function DoneToggle({
     <div onClick={(e) => e.stopPropagation()} className="inline-flex">
       <Checkbox
         isSelected={done}
-        isDisabled={isPending}
+        isDisabled={isPending || locked}
         onValueChange={toggle}
         aria-label={t('tasks.markDone', { name: task.name })}
       />

@@ -7,6 +7,7 @@ import { getCurrentUser, getOfficialTenant } from '@/lib/auth/tenant'
 import { logger } from '@/lib/logger'
 import { translateActionError as tError } from '@/lib/actions/action-error'
 import { officialEventRoutePattern } from '@/lib/events/paths'
+import { taskHasItems } from '@/lib/tasks/task-has-items'
 
 // The shift a check belongs to. Not an assignment id: a check is shared by
 // every official on the shift, so there is no single assignment row that owns
@@ -193,11 +194,33 @@ const taskToggleSchema = z.object({
 
 export type ToggleMyTaskInput = z.input<typeof taskToggleSchema>
 
-/** Ticks or unticks one of the caller's tasks as done. */
-export async function toggleMyTaskDone(
-  input: ToggleMyTaskInput
+/**
+ * Why tickMyTask stops before the RPC. `key` is a server-side message key,
+ * translated here; `clientKey` is returned untranslated as a failure sentinel
+ * (like the RPC branch's 'checklist.saveFailed') — the client only checks that
+ * `error` is set and shows its own saveFailed string.
+ */
+type Refusal = { key: Parameters<typeof tError>[0] } | { clientKey: string }
+
+/**
+ * The shared shape of an official's task tick: validate, fail fast on a
+ * caller outside the tenant, one RPC (which does the real authorisation),
+ * then revalidate. The RPC's own error never reaches the official.
+ * `refuse`, when given, runs before the RPC and returns a Refusal to stop it.
+ */
+async function tickMyTask(
+  label: string,
+  input: ToggleMyTaskInput,
+  call: (
+    supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+    id: string,
+    checked: boolean
+  ) => PromiseLike<{ error: unknown }>,
+  refuse?: (
+    supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+    id: string
+  ) => Promise<Refusal | null>
 ): Promise<ToggleChecklistItemResult> {
-  const label = 'toggleMyTaskDone'
   const parsed = taskToggleSchema.safeParse(input)
   if (!parsed.success) {
     logger.warn(`${label}: invalid input`, { issues: parsed.error.issues })
@@ -211,16 +234,15 @@ export async function toggleMyTaskDone(
   if (!tenant) return { error: await tError('actionErrors.notAuthorized') }
 
   const supabase = await createSupabaseServerClient()
-  const { error } = await supabase.rpc('set_task_done', {
-    p_task_id: parsed.data.id,
-    p_done: parsed.data.checked,
-  })
+  const refusal = await refuse?.(supabase, parsed.data.id)
+  if (refusal) {
+    return { error: 'key' in refusal ? await tError(refusal.key) : refusal.clientKey }
+  }
+
+  const { error } = await call(supabase, parsed.data.id, parsed.data.checked)
 
   if (error) {
-    logger.error(`${label}: set_task_done failed`, error, {
-      tenantId: tenant.id,
-      id: parsed.data.id,
-    })
+    logger.error(`${label} failed`, error, { tenantId: tenant.id, id: parsed.data.id })
     return { error: 'checklist.saveFailed' }
   }
 
@@ -228,4 +250,37 @@ export async function toggleMyTaskDone(
   // tick on their next navigation.
   revalidatePath(officialEventRoutePattern('schedule'), 'page')
   return {}
+}
+
+/**
+ * Ticks or unticks one of the caller's tasks as done. N86: refused for a task
+ * with check-off items, which is done when they are all ticked, never by hand.
+ */
+export async function toggleMyTaskDone(
+  input: ToggleMyTaskInput
+): Promise<ToggleChecklistItemResult> {
+  return tickMyTask(
+    'toggleMyTaskDone: set_task_done',
+    input,
+    (supabase, id, checked) => supabase.rpc('set_task_done', { p_task_id: id, p_done: checked }),
+    async (supabase, id) => {
+      const hasItems = await taskHasItems(supabase, id)
+      // The helper already logged the failed read; same answer as a failed RPC.
+      if (hasItems === null) return { clientKey: 'checklist.saveFailed' }
+      return hasItems ? { key: 'actionErrors.taskDoneByItems' } : null
+    }
+  )
+}
+
+/**
+ * N86: ticks or unticks one check-off item of the caller's task (`id` is the
+ * item's). set_task_item_ticked checks the caller is a confirmed assignee and
+ * sets the task's done flag when the last item is ticked.
+ */
+export async function setMyTaskItemTicked(
+  input: ToggleMyTaskInput
+): Promise<ToggleChecklistItemResult> {
+  return tickMyTask('setMyTaskItemTicked: set_task_item_ticked', input, (supabase, id, checked) =>
+    supabase.rpc('set_task_item_ticked', { p_item_id: id, p_ticked: checked })
+  )
 }

@@ -6,6 +6,10 @@ import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { ScheduleView, type AssignmentRow, type CheckMap } from './_components/schedule-view'
 import type { MyTask } from './_components/my-tasks'
+import {
+  TASK_ITEM_CEILING,
+  toTaskItems,
+} from '@/app/(tenant)/[tenantSlug]/admin/events/[eventId]/tasks/_load-list'
 import { checkReadCeiling } from '@/lib/db/bounded-read'
 import { logger } from '@/lib/logger'
 import type { PostgrestError } from '@supabase/supabase-js'
@@ -439,21 +443,29 @@ export default async function SchedulePage({ params, searchParams }: Props) {
   // everyone on the task (RLS: assignee_read_task_assignees), so the card can
   // say who they share it with. Fatal on error, like the check read above:
   // rendering no tasks would tell an official they have nothing to do.
+  // N86: each task's check-off items and ticks (RLS: assignee_read_task_items
+  // and _ticks), in order, capped like the admin's read.
   const myTasks: MyTask[] = []
+  // An archived event stays reachable by URL; its ticks are greyed out. Read
+  // through the tasks' own embed — with no tasks there is nothing to lock.
+  let myTasksLocked = false
   if (officialId) {
     const { data: taskRows, error: tasksError } = await supabase
       .from('tasks')
       .select(
-        'id, name, description, color, starts_at, deadline, done, done_at, done_by, done_by_name, event_stages!tasks_stage_tenant_fkey(name), mine:task_assignees!inner(official_id), task_assignees(official_id, officials!task_assignees_official_tenant_fkey(name))'
+        'id, name, description, color, starts_at, deadline, done, done_at, done_by, done_by_name, events!tasks_event_tenant_fkey(status), event_stages!tasks_stage_tenant_fkey(name), mine:task_assignees!inner(official_id), task_assignees(official_id, officials!task_assignees_official_tenant_fkey(name)), task_items(id, label, position, task_item_ticks(ticked_by, ticked_by_name, ticked_at))'
       )
       .eq('tenant_id', tenant.id)
       .eq('event_id', eventId)
       .eq('mine.official_id', officialId)
       .order('deadline', { ascending: true })
+      .order('position', { referencedTable: 'task_items', ascending: true })
+      .limit(TASK_ITEM_CEILING + 1, { referencedTable: 'task_items' })
 
     if (tasksError) throw tasksError
 
     for (const row of taskRows ?? []) {
+      if (row.events?.status === 'archived') myTasksLocked = true
       myTasks.push({
         id: row.id,
         name: row.name,
@@ -471,6 +483,23 @@ export default async function SchedulePage({ params, searchParams }: Props) {
           .map((a) => a.officials?.name ?? '')
           .filter(Boolean)
           .sort((a, b) => a.localeCompare(b)),
+        items: toTaskItems(row.task_items ?? [], {
+          tenantId: tenant.id,
+          eventId,
+          taskId: row.id,
+          page: '(official)/schedule',
+        }).map((item) => ({
+          id: item.id,
+          label: item.label,
+          check:
+            item.ticked && item.tickedAt
+              ? {
+                  checked_by: item.tickedBy,
+                  checked_at: item.tickedAt,
+                  actorName: item.tickedByName,
+                }
+              : null,
+        })),
       })
     }
   }
@@ -533,12 +562,15 @@ export default async function SchedulePage({ params, searchParams }: Props) {
       allTimeOff={allTimeOff}
       eventDates={eventDates}
       myTasks={myTasks}
+      myTasksLocked={myTasksLocked}
       myTasksStrings={{
         title: t('myTasks.title'),
         overdue: t('myTasks.overdue'),
         withYou: t('myTasks.withYou'),
         markDone: t('myTasks.markDone'),
         doneBy: t('myTasks.doneBy'),
+        itemProgress: t('myTasks.itemProgress'),
+        archived: t('myTasks.archived'),
       }}
     />
   )
