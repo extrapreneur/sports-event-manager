@@ -365,10 +365,6 @@ export function TaskDialog({
                                 <ChevronDown width={14} height={14} aria-hidden="true" />
                               </button>
                             </div>
-                            <span
-                              aria-hidden="true"
-                              className="h-4 w-4 shrink-0 rounded border-2 border-gray-300"
-                            />
                             <RowInput
                               ref={(el) => {
                                 if (el && focusItemKey.current === item.key) {
