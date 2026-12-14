@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Chip } from '@heroui/react'
 import { AppCard } from '@/components/ui/app-card'
@@ -59,6 +59,8 @@ export function StageTasksBlock({
   const router = useRouter()
   const language = useLanguage()
   const eventPath = useAdminEventPath()
+  // The page mounts this block twice (phone and desktop): ids must differ per instance.
+  const baseId = useId()
   // undefined: closed. null: adding. A task: editing it.
   const [dialogTask, setDialogTask] = useState<TaskListItem | null | undefined>(undefined)
   // N86: which tasks have their check-off items folded open.
@@ -109,7 +111,7 @@ export function StageTasksBlock({
               const color = colors.get(task.id) ?? WORK_AREA_COLORS[0]
               const hasItems = task.items.length > 0
               const isExpanded = hasItems && expanded.has(task.id)
-              const itemsId = `stage-task-items-${task.id}`
+              const itemsId = `${baseId}-${task.id}`
               return (
                 <li key={task.id} className="px-6 py-3">
                   <div className="flex items-center gap-4">

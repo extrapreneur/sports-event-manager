@@ -29,6 +29,7 @@ import { firstFreeWorkAreaColor } from '@/lib/theme/work-area-colors'
 import { isoToWallClock } from '@/lib/tasks/time'
 import {
   addDraft,
+  TASK_ITEM_CEILING,
   dropBlankDraft,
   moveDraft,
   removeDraft,
@@ -43,8 +44,9 @@ import type { AssignableOfficial, TaskListItem } from '../_load-list'
 
 // N72: add and edit a task in a dialog over the list it was opened from —
 // the Tasks page or the block below the scheduling grid. Deliberately not the
-// work area form: a task is one checkbox with a deadline, so this is one
-// short column of fields.
+// work area form: a task is a name, deadline and assignees plus an optional
+// list of check-off items, with item rows styled after the work area
+// checklist editor.
 
 // 'YYYY-MM-DDTHH:mm' wall clock ⇄ CalendarDateTime, as in the stage editor:
 // zone-less, so the picker never shifts a time by the browser's offset.
@@ -154,6 +156,7 @@ export function TaskDialog({
   }
 
   function addItem() {
+    if (items.length >= TASK_ITEM_CEILING) return
     const key = `new-${nextItemKey.current++}`
     focusItemKey.current = key
     setItems((prev) => addDraft(prev, key))
@@ -411,7 +414,10 @@ export function TaskDialog({
                     </ul>
                   </div>
                 ) : null}
-                <LinkButton onPress={addItem} isDisabled={isBusy || locked}>
+                <LinkButton
+                  onPress={addItem}
+                  isDisabled={isBusy || locked || items.length >= TASK_ITEM_CEILING}
+                >
                   {t('tasks.addItem')}
                 </LinkButton>
               </section>

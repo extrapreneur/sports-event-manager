@@ -1,3 +1,4 @@
+import { logQueryError } from '@/lib/db/query-error'
 import type { createSupabaseServerClient } from '@/lib/supabase/server'
 
 type Client = Awaited<ReturnType<typeof createSupabaseServerClient>>
@@ -15,6 +16,9 @@ export async function taskHasItems(supabase: Client, taskId: string): Promise<bo
     .from('task_items')
     .select('id', { count: 'exact', head: true })
     .eq('task_id', taskId)
-  if (error) return null
+  if (error) {
+    logQueryError(error, { op: 'taskHasItems', table: 'task_items', kind: 'select' })
+    return null
+  }
   return (count ?? 0) > 0
 }

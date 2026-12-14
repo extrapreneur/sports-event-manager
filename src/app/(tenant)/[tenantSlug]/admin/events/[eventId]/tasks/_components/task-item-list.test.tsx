@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import en from '../../../../../../../../../public/locales/en/admin.json'
 import { WORK_AREA_COLORS } from '@/lib/theme/work-area-colors'
-import { TaskItemList, TaskItemProgress } from './task-item-list'
+import { TaskItemList } from './task-item-list'
 import { setTaskItemTicked } from '../actions'
 import type { TaskItem } from '../_load-list'
 
@@ -66,13 +66,6 @@ const ITEMS: TaskItem[] = [
 
 beforeEach(() => {
   vi.clearAllMocks()
-})
-
-describe('TaskItemProgress', () => {
-  it('shows ticked out of all', () => {
-    render(<TaskItemProgress items={ITEMS} />)
-    expect(screen.getByText('1/2')).toHaveAccessibleName('1 of 2 check-off items ticked')
-  })
 })
 
 describe('TaskItemList', () => {

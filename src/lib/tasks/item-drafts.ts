@@ -1,3 +1,12 @@
+/**
+ * Most check-off items one task holds. Not a product limit (the DB has none):
+ * a guard-rail so one runaway task cannot blow up the page. Reads cap at it
+ * and writes refuse past it, so a save can never delete items the page did
+ * not show. One row past it is read so checkReadCeiling can tell a full list
+ * from a truncated one.
+ */
+export const TASK_ITEM_CEILING = 100
+
 /** One row of the task dialog's check-off item editor (N86). */
 export interface ItemDraft {
   /** Local React key: a new row has no id, and a moved row can't key on its index. */

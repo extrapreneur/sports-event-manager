@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { TASK_ITEM_CEILING } from '@/lib/tasks/item-drafts'
 import { saveTask, deleteTask, setTaskDone, setTaskItemTicked } from './actions'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { hasAdminAccessToTenant } from '@/lib/auth/tenant'
@@ -81,6 +82,20 @@ beforeEach(() => {
 })
 
 describe('saveTask', () => {
+  it('rejects more items than the ceiling without calling the database', async () => {
+    const rpc = vi.fn()
+    mockClient({ rpc })
+
+    const items = Array.from({ length: TASK_ITEM_CEILING + 1 }, (_, i) => ({
+      id: null,
+      label: `Item ${i}`,
+    }))
+    const result = await saveTask({ ...BASE, items })
+
+    expect(result.error).toBeDefined()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it('sends trimmed fields, UTC times and the items to save_task_with_items', async () => {
     const rpc = vi.fn().mockResolvedValue({ data: { id: TASK_ID }, error: null })
     mockClient({ rpc })
@@ -317,6 +332,13 @@ describe('setTaskItemTicked', () => {
       await setTaskItemTicked({ tenantId: TENANT_ID, itemId: ITEM_ID, ticked: false })
     ).toEqual({ error: 'tasks.genericSaveError' })
     expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('says the item is gone when it was removed in the meantime (P0002)', async () => {
+    mockClient({ rpc: vi.fn().mockResolvedValue({ data: null, error: { code: 'P0002' } }) })
+    expect(await setTaskItemTicked({ tenantId: TENANT_ID, itemId: ITEM_ID, ticked: true })).toEqual(
+      { error: 'tasks.itemGone' }
+    )
   })
 
   it('refuses a caller without admin access', async () => {

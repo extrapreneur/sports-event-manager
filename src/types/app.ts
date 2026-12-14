@@ -48,15 +48,6 @@ export type TaskEventAction = 'done' | 'undone'
 export type TaskEvent = Omit<DbTables['task_events']['Row'], 'action'> & {
   action: TaskEventAction
 }
-// N86: checklist items under a task. Written through save_task_with_items /
-// set_task_item_ticked; save_task_items is internal (no grant).
-export type TaskItem = DbTables['task_items']['Row']
-export type TaskItemTick = DbTables['task_item_ticks']['Row']
-// Match migration 20261211152730's CHECK constraint.
-export type TaskItemEventAction = 'ticked' | 'unticked'
-export type TaskItemEvent = Omit<DbTables['task_item_events']['Row'], 'action'> & {
-  action: TaskItemEventAction
-}
 export type Official = DbTables['officials']['Row']
 // Client-safe projection: excludes invite_token and invite_token_expires_at,
 // which are single-use bearer credentials that must never reach the browser (F-SEC-06).

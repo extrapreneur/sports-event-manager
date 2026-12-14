@@ -2,6 +2,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import { TaskDialog } from './task-dialog'
 import { saveTask } from '../actions'
+import { TASK_ITEM_CEILING } from '@/lib/tasks/item-drafts'
+
+type TaskItem = NonNullable<React.ComponentProps<typeof TaskDialog>['task']>['items'][number]
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
@@ -249,7 +252,7 @@ describe('TaskDialog start/deadline order', () => {
 })
 
 describe('TaskDialog check-off items', () => {
-  function renderWithItems() {
+  function renderWithItems(itemsOverride?: TaskItem[]) {
     const when = stageStartMonthsAhead(3).toISOString()
     render(
       <TaskDialog
@@ -271,7 +274,7 @@ describe('TaskDialog check-off items', () => {
           done: false,
           assigneeIds: [],
           assigneeNames: [],
-          items: [
+          items: itemsOverride ?? [
             {
               id: 'item-a',
               label: 'Count bibs',
@@ -333,6 +336,61 @@ describe('TaskDialog check-off items', () => {
       { id: 'item-a', label: 'Count bibs' },
       { id: null, label: 'Collect bibs' },
     ])
+  })
+
+  it('adds a row on Enter in an item input and does not save', () => {
+    vi.mocked(saveTask).mockClear()
+    renderWithItems()
+
+    fireEvent.keyDown(itemInputs()[0], { key: 'Enter' })
+
+    expect(itemInputs()).toHaveLength(3)
+    expect(saveTask).not.toHaveBeenCalled()
+  })
+
+  it('removes a blank new row when it loses focus', () => {
+    renderWithItems()
+    fireEvent.click(screen.getByRole('button', { name: 'tasks.addItem' }))
+    expect(itemInputs()).toHaveLength(3)
+
+    fireEvent.blur(itemInputs()[2])
+
+    expect(itemInputs().map((input) => input.value)).toEqual(['Count bibs', 'Hand out bibs'])
+  })
+
+  it('leaves the other rows intact when Remove is clicked on a blank row', () => {
+    renderWithItems()
+    // The blank row is FIRST, so a row follows it: an index-based Remove after
+    // the blur would hit that neighbour instead of the (already dropped) blank.
+    fireEvent.change(itemInputs()[0], { target: { value: '' } })
+    const blank = itemInputs()[0]
+    const removeBlank = screen.getAllByRole('button', { name: 'actions.remove' })[0]
+
+    // A real click blurs the blank row first, which already drops it, before
+    // React re-renders; the Remove that follows must not hit a neighbour by index.
+    act(() => {
+      fireEvent.blur(blank)
+      fireEvent.click(removeBlank)
+    })
+
+    expect(itemInputs().map((input) => input.value)).toEqual(['Hand out bibs'])
+  })
+
+  it('stops adding rows at the item limit', () => {
+    renderWithItems(
+      Array.from({ length: TASK_ITEM_CEILING }, (_, i) => ({
+        id: `item-${i}`,
+        label: `Item ${i}`,
+        ticked: false,
+        tickedBy: null,
+        tickedByName: null,
+        tickedAt: null,
+      }))
+    )
+
+    expect(screen.getByRole('button', { name: 'tasks.addItem' })).toBeDisabled()
+    fireEvent.keyDown(itemInputs()[0], { key: 'Enter' })
+    expect(itemInputs()).toHaveLength(TASK_ITEM_CEILING)
   })
 
   // N86: with items, the items are the done state — no box to set it by hand.

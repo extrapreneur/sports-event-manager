@@ -3,12 +3,9 @@ import type { createSupabaseServerClient } from '@/lib/supabase/server'
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>
 
-/**
- * Most check-off items one task shows. Not a product limit (the DB has none):
- * a guard-rail so one runaway task cannot blow up the page. One row past it
- * is read so checkReadCeiling can tell a full list from a truncated one.
- */
-export const TASK_ITEM_CEILING = 100
+import { TASK_ITEM_CEILING } from '@/lib/tasks/item-drafts'
+
+export { TASK_ITEM_CEILING }
 
 /** One check-off item (N86) and its tick, if ticked. */
 export interface TaskItem {

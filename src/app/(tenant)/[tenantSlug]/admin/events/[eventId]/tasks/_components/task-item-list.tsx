@@ -12,20 +12,6 @@ import type { TaskItem } from '../_load-list'
 // N86: a task's check-off items under the task — the admin's Tasks list
 // (tick and untick) and the block below SCHED-01 (read-only for everyone).
 
-/** "4/10": ticked out of all. */
-export function TaskItemProgress({ items, className }: { items: TaskItem[]; className?: string }) {
-  const { t } = useTranslation('admin')
-  const ticked = items.filter((item) => item.ticked).length
-  return (
-    <span
-      className={className}
-      aria-label={t('tasks.itemProgressLabel', { ticked, total: items.length })}
-    >
-      {t('tasks.itemProgress', { ticked, total: items.length })}
-    </span>
-  )
-}
-
 /**
  * "4/10 ▾": the progress, and the button that folds the items open under the
  * task. Its click stops here, so on a clickable row it does not also open the

@@ -12,6 +12,7 @@ import { adminEventRoutePattern } from '@/lib/events/paths'
 import { WORK_AREA_COLORS } from '@/lib/theme/work-area-colors'
 import { wallClockToIso } from '@/lib/tasks/time'
 import { taskHasItems } from '@/lib/tasks/task-has-items'
+import { TASK_ITEM_CEILING } from '@/lib/tasks/item-drafts'
 
 // N72. Every write goes through an RPC (migration 20261127152421): save_task
 // writes the task, its done flag and its assignees in one transaction, and
@@ -27,9 +28,11 @@ const wallClockSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
 const paletteNameSchema = z.enum(WORK_AREA_COLORS.map((c) => c.name) as [string, ...string[]])
 // The DB's own rule (save_task_items): a non-blank label of at most 500
 // characters, and an id only for an item that already exists.
-const taskItemsSchema = z.array(
-  z.object({ id: uuidSchema.nullable(), label: z.string().trim().min(1).max(500) })
-)
+// The list is capped at TASK_ITEM_CEILING: reads show no more, and save_task_items
+// deletes any item missing from the list, so a longer one would lose the rest.
+const taskItemsSchema = z
+  .array(z.object({ id: uuidSchema.nullable(), label: z.string().trim().min(1).max(500) }))
+  .max(TASK_ITEM_CEILING)
 
 export interface TaskItemInput {
   /** Null for an item added in this edit; an existing item keeps its id (and its tick). */
@@ -266,7 +269,10 @@ export async function setTaskItemTicked(
       error: await translateDbError(
         'setTaskItemTicked: set_task_item_ticked failed',
         error,
-        'tasks.genericSaveError'
+        'tasks.genericSaveError',
+        // P0002 here means the item is gone (removed in another edit), not the
+        // event: the shared default would say "event not found".
+        { P0002: 'tasks.itemGone' }
       ),
     }
 

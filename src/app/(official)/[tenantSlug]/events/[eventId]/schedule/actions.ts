@@ -195,10 +195,18 @@ const taskToggleSchema = z.object({
 export type ToggleMyTaskInput = z.input<typeof taskToggleSchema>
 
 /**
+ * Why tickMyTask stops before the RPC. `key` is a server-side message key,
+ * translated here; `clientKey` is returned untranslated as a failure sentinel
+ * (like the RPC branch's 'checklist.saveFailed') — the client only checks that
+ * `error` is set and shows its own saveFailed string.
+ */
+type Refusal = { key: Parameters<typeof tError>[0] } | { clientKey: string }
+
+/**
  * The shared shape of an official's task tick: validate, fail fast on a
  * caller outside the tenant, one RPC (which does the real authorisation),
  * then revalidate. The RPC's own error never reaches the official.
- * `refuse`, when given, runs before the RPC and returns an error key to stop it.
+ * `refuse`, when given, runs before the RPC and returns a Refusal to stop it.
  */
 async function tickMyTask(
   label: string,
@@ -211,7 +219,7 @@ async function tickMyTask(
   refuse?: (
     supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
     id: string
-  ) => Promise<string | null>
+  ) => Promise<Refusal | null>
 ): Promise<ToggleChecklistItemResult> {
   const parsed = taskToggleSchema.safeParse(input)
   if (!parsed.success) {
@@ -227,7 +235,9 @@ async function tickMyTask(
 
   const supabase = await createSupabaseServerClient()
   const refusal = await refuse?.(supabase, parsed.data.id)
-  if (refusal) return { error: await tError(refusal) }
+  if (refusal) {
+    return { error: 'key' in refusal ? await tError(refusal.key) : refusal.clientKey }
+  }
 
   const { error } = await call(supabase, parsed.data.id, parsed.data.checked)
 
@@ -255,8 +265,9 @@ export async function toggleMyTaskDone(
     (supabase, id, checked) => supabase.rpc('set_task_done', { p_task_id: id, p_done: checked }),
     async (supabase, id) => {
       const hasItems = await taskHasItems(supabase, id)
-      if (hasItems === null) return 'actionErrors.invalidRequest'
-      return hasItems ? 'actionErrors.taskDoneByItems' : null
+      // The helper already logged the failed read; same answer as a failed RPC.
+      if (hasItems === null) return { clientKey: 'checklist.saveFailed' }
+      return hasItems ? { key: 'actionErrors.taskDoneByItems' } : null
     }
   )
 }

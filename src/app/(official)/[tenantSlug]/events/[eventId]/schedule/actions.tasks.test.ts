@@ -83,7 +83,7 @@ describe('toggleMyTaskDone', () => {
   it('refuses rather than guesses when the item read fails', async () => {
     itemRead = { count: null, error: { code: '500' } }
     expect(await toggleMyTaskDone({ tenantSlug: 'viadal', id: TASK_ID, checked: true })).toEqual({
-      error: 'actionErrors.invalidRequest',
+      error: 'checklist.saveFailed',
     })
     expect(rpc).not.toHaveBeenCalled()
   })

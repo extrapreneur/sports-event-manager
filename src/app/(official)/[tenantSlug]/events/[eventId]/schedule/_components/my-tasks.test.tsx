@@ -15,8 +15,8 @@ const STRINGS = {
   withYou: 'With you on this task: {{names}}',
   markDone: 'The task is done',
   doneBy: 'Marked done by {{name}} at {{time}}',
-  itemProgress: '{{ticked}}/{{total}} ticked off',
-  archived: 'This event is archived. Tasks can no longer be ticked off.',
+  itemProgress: '{{ticked}}/{{total}} checked off',
+  archived: 'This event is archived. Tasks can no longer be checked off.',
 }
 
 const CHECKLIST_STRINGS = {
@@ -135,7 +135,7 @@ describe('MyTasks', () => {
 describe('MyTasks with check-off items', () => {
   it('shows progress and one row per item, and no done checkbox', () => {
     renderTasks([TASK_WITH_ITEMS])
-    expect(screen.getByText('1/2 ticked off')).toBeInTheDocument()
+    expect(screen.getByText('1/2 checked off')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Check off: Unload the arch' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Check off: Inflate the arch' })).not.toBeChecked()
     expect(screen.getByText(/Checked by Bob at/)).toBeInTheDocument()
@@ -180,13 +180,32 @@ describe('MyTasks on an archived event', () => {
     renderLocked([TASK_WITH_ITEMS, { ...TASK, id: 'task-2' }])
 
     expect(
-      screen.getByText('This event is archived. Tasks can no longer be ticked off.')
+      screen.getByText('This event is archived. Tasks can no longer be checked off.')
     ).toBeInTheDocument()
     const boxes = screen.getAllByRole('checkbox')
     expect(boxes).toHaveLength(3)
     for (const box of boxes) expect(box).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'Unload the arch' })).toBeChecked()
     expect(screen.getByText(/Checked by Bob at/)).toBeInTheDocument()
+  })
+
+  it('shows a done task without items as a greyed-out checked box, not struck through', () => {
+    renderLocked([
+      {
+        ...TASK,
+        doneCheck: {
+          checked_by: 'u-bob',
+          checked_at: '2099-12-01T08:00:00.000Z',
+          actorName: 'Bob',
+        },
+      },
+    ])
+
+    expect(screen.getByText(/Marked done by Bob at/)).toBeInTheDocument()
+    const box = screen.getByRole('checkbox')
+    expect(box).toBeDisabled()
+    expect(box).toBeChecked()
+    expect(screen.getByText('The task is done').className).not.toContain('line-through')
   })
 
   it('writes nothing when a greyed-out tick is clicked', () => {

@@ -69,8 +69,8 @@
     "withYou": "With you on this task: {{names}}",
     "markDone": "The task is done",
     "doneBy": "Marked done by {{name}} at {{time}}",
-    "itemProgress": "{{ticked}}/{{total}} ticked off",
-    "archived": "This event is archived. Tasks can no longer be ticked off."
+    "itemProgress": "{{ticked}}/{{total}} checked off",
+    "archived": "This event is archived. Tasks can no longer be checked off."
   },
   "announcements": {
     "title": "Announcements",
