@@ -71,6 +71,7 @@
     "infoSectionLinkInvalid": "Ange en webbadress som börjar med http:// eller https://.",
     "infoSectionNeedsContent": "Lägg till text, en bild eller en länk.",
     "participantEntryGone": "Evenemanget finns inte längre på ditt konto. Ladda om sidan.",
+    "taskDoneByItems": "Uppgiften är klar när alla dess avbockningspunkter är avbockade.",
     "taskStartAfterDeadline": "Starten måste ligga före deadline."
   },
   "notFoundPage": {

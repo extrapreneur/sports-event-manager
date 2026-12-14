@@ -30,6 +30,7 @@ import {
 import { formatStageDate, type Stage } from '../../workstations/_utils'
 import { formatTaskWhen, isOverdue } from '@/lib/tasks/time'
 import { DoneToggle } from './done-toggle'
+import { TaskItemList, TaskItemsToggle } from './task-item-list'
 import { TaskDialog } from './task-dialog'
 import type { AssignableOfficial, TaskListItem } from '../_load-list'
 
@@ -46,6 +47,10 @@ interface Props {
   stages: Stage[]
   tasks: TaskListItem[]
   officials: AssignableOfficial[]
+  /** The admin, so clearing their own item tick needs no confirm. */
+  currentUserId: string | null
+  /** An archived event: ticks and edits greyed out (the layout's banner says why). */
+  locked?: boolean
 }
 
 /** What the dialog is open on: a task to edit, or a stage to add one to. */
@@ -86,12 +91,16 @@ function StageTitle({ stage, count }: { stage: Stage; count: number }) {
 
 function StageContent({
   tenantId,
+  currentUserId,
+  locked,
   stage,
   tasks,
   colors,
   onOpen,
 }: {
   tenantId: string
+  currentUserId: string | null
+  locked: boolean
   stage: Stage
   tasks: TaskListItem[]
   colors: Map<string, WorkAreaColor>
@@ -99,6 +108,17 @@ function StageContent({
 }) {
   const { t } = useTranslation('admin')
   const language = useLanguage()
+  // N86: which tasks have their check-off items folded open.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+
+  function toggleExpanded(taskId: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(taskId)) next.delete(taskId)
+      else next.add(taskId)
+      return next
+    })
+  }
 
   return (
     <div>
@@ -120,9 +140,13 @@ function StageContent({
             <TableColumn align="end">{t('tasks.colDone')}</TableColumn>
           </TableHeader>
           <TableBody>
-            {tasks.map((task) => {
+            {tasks.flatMap((task) => {
               const overdue = isOverdue(task)
-              return (
+              const color = colors.get(task.id) ?? FALLBACK_COLOR
+              const hasItems = task.items.length > 0
+              const isExpanded = hasItems && expanded.has(task.id)
+              const itemsId = `task-items-${task.id}`
+              const row = (
                 <TableRow
                   key={task.id}
                   className="cursor-pointer"
@@ -134,7 +158,7 @@ function StageContent({
                         aria-hidden="true"
                         className="h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{
-                          backgroundColor: workAreaDotColor(colors.get(task.id) ?? FALLBACK_COLOR),
+                          backgroundColor: workAreaDotColor(color),
                         }}
                       />
                       <span className={task.done ? 'text-ink-muted line-through' : undefined}>
@@ -160,16 +184,56 @@ function StageContent({
                     {task.assigneeNames.length > 0 ? task.assigneeNames.join(', ') : '—'}
                   </TableCell>
                   <TableCell className="text-right">
-                    <DoneToggle tenantId={tenantId} task={task} />
+                    {/* A task with items is done when they are all ticked,
+                        and has no done tick of its own anywhere. */}
+                    {hasItems ? (
+                      <TaskItemsToggle
+                        items={task.items}
+                        taskName={task.name}
+                        expanded={isExpanded}
+                        controls={itemsId}
+                        onToggle={() => toggleExpanded(task.id)}
+                      />
+                    ) : (
+                      <DoneToggle tenantId={tenantId} task={task} locked={locked} />
+                    )}
                   </TableCell>
                 </TableRow>
               )
+              if (!isExpanded) return [row]
+              // A full-width row under the task (decided 2026-12-14): the
+              // table cannot wrap one row and its items in one box.
+              return [
+                row,
+                <TableRow key={itemsId}>
+                  <TableCell colSpan={4} className="pt-0">
+                    {locked ? (
+                      <TaskItemList
+                        id={itemsId}
+                        items={task.items}
+                        color={color}
+                        mode="readOnly"
+                        locked
+                      />
+                    ) : (
+                      <TaskItemList
+                        id={itemsId}
+                        items={task.items}
+                        color={color}
+                        mode="interactive"
+                        tenantId={tenantId}
+                        currentUserId={currentUserId}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>,
+              ]
             })}
           </TableBody>
         </Table>
       )}
       <div className="mt-2 flex justify-end border-t border-edge pt-3">
-        <LinkButton onPress={() => onOpen({ stage, task: null })}>
+        <LinkButton onPress={() => onOpen({ stage, task: null })} isDisabled={locked}>
           + {t('tasks.addTask')}
         </LinkButton>
       </div>
@@ -177,7 +241,15 @@ function StageContent({
   )
 }
 
-export default function TasksList({ tenantId, eventId, stages, tasks, officials }: Props) {
+export default function TasksList({
+  tenantId,
+  eventId,
+  stages,
+  tasks,
+  officials,
+  currentUserId,
+  locked = false,
+}: Props) {
   const router = useRouter()
   const { t } = useTranslation('admin')
   const eventPath = useAdminEventPath()
@@ -229,6 +301,8 @@ export default function TasksList({ tenantId, eventId, stages, tasks, officials 
             >
               <StageContent
                 tenantId={tenantId}
+                currentUserId={currentUserId}
+                locked={locked}
                 stage={stage}
                 tasks={stageTasks}
                 colors={colors}
@@ -251,6 +325,7 @@ export default function TasksList({ tenantId, eventId, stages, tasks, officials 
           stageTasks={tasks.filter((task) => task.stage_id === dialog.stage.id)}
           task={dialog.task}
           onClose={() => setDialog(null)}
+          locked={locked}
         />
       )}
     </div>

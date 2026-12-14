@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MyTasks, type MyTask } from './my-tasks'
-import { toggleMyTaskDone } from '../actions'
+import { setMyTaskItemTicked, toggleMyTaskDone } from '../actions'
 
 vi.mock('../actions', () => ({
   toggleChecklistItem: vi.fn(() => Promise.resolve({})),
   toggleMyTaskDone: vi.fn(() => Promise.resolve({})),
+  setMyTaskItemTicked: vi.fn(() => Promise.resolve({})),
 }))
 
 const STRINGS = {
@@ -14,6 +15,8 @@ const STRINGS = {
   withYou: 'With you on this task: {{names}}',
   markDone: 'The task is done',
   doneBy: 'Marked done by {{name}} at {{time}}',
+  itemProgress: '{{ticked}}/{{total}} ticked off',
+  archived: 'This event is archived. Tasks can no longer be ticked off.',
 }
 
 const CHECKLIST_STRINGS = {
@@ -39,6 +42,17 @@ const TASK: MyTask = {
   deadline: '2099-12-01T10:00:00.000Z',
   doneCheck: null,
   coAssignees: ['Bob'],
+  items: [],
+}
+
+const BOB_TICK = { checked_by: 'u-bob', checked_at: '2099-12-01T08:00:00.000Z', actorName: 'Bob' }
+
+const TASK_WITH_ITEMS: MyTask = {
+  ...TASK,
+  items: [
+    { id: 'item-a', label: 'Unload the arch', check: BOB_TICK },
+    { id: 'item-b', label: 'Inflate the arch', check: null },
+  ],
 }
 
 function renderTasks(tasks: MyTask[]) {
@@ -115,5 +129,75 @@ describe('MyTasks', () => {
         checked: false,
       })
     )
+  })
+})
+
+describe('MyTasks with check-off items', () => {
+  it('shows progress and one row per item, and no done checkbox', () => {
+    renderTasks([TASK_WITH_ITEMS])
+    expect(screen.getByText('1/2 ticked off')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Check off: Unload the arch' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Check off: Inflate the arch' })).not.toBeChecked()
+    expect(screen.getByText(/Checked by Bob at/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Check off: The task is done' })).toBeNull()
+  })
+
+  it('ticks an item through setMyTaskItemTicked', async () => {
+    renderTasks([TASK_WITH_ITEMS])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Check off: Inflate the arch' }))
+    await waitFor(() =>
+      expect(setMyTaskItemTicked).toHaveBeenCalledWith({
+        tenantSlug: 'viadal',
+        id: 'item-b',
+        checked: true,
+      })
+    )
+    expect(toggleMyTaskDone).not.toHaveBeenCalled()
+  })
+
+  it('shows a done task with items as text', () => {
+    renderTasks([{ ...TASK_WITH_ITEMS, doneCheck: BOB_TICK }])
+    expect(screen.getByText(/The task is done/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Check off: The task is done' })).toBeNull()
+  })
+})
+
+describe('MyTasks on an archived event', () => {
+  function renderLocked(tasks: MyTask[]) {
+    render(
+      <MyTasks
+        tasks={tasks}
+        tenantSlug="viadal"
+        currentUserId="u-me"
+        strings={STRINGS}
+        checklistStrings={CHECKLIST_STRINGS}
+        locked
+      />
+    )
+  }
+
+  it('says the event is archived and greys out every tick, items and done alike', () => {
+    renderLocked([TASK_WITH_ITEMS, { ...TASK, id: 'task-2' }])
+
+    expect(
+      screen.getByText('This event is archived. Tasks can no longer be ticked off.')
+    ).toBeInTheDocument()
+    const boxes = screen.getAllByRole('checkbox')
+    expect(boxes).toHaveLength(3)
+    for (const box of boxes) expect(box).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Unload the arch' })).toBeChecked()
+    expect(screen.getByText(/Checked by Bob at/)).toBeInTheDocument()
+  })
+
+  it('writes nothing when a greyed-out tick is clicked', () => {
+    renderLocked([TASK_WITH_ITEMS, { ...TASK, id: 'task-2' }])
+    for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box)
+    expect(setMyTaskItemTicked).not.toHaveBeenCalled()
+    expect(toggleMyTaskDone).not.toHaveBeenCalled()
+  })
+
+  it('shows no note when the event is not archived', () => {
+    renderTasks([TASK])
+    expect(screen.queryByText(/This event is archived/)).toBeNull()
   })
 })

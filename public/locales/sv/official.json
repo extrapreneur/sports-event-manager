@@ -68,7 +68,9 @@
     "overdue": "Försenad",
     "withYou": "Med dig på uppgiften: {{names}}",
     "markDone": "Uppgiften är klar",
-    "doneBy": "Klarmarkerad av {{name}} kl. {{time}}"
+    "doneBy": "Klarmarkerad av {{name}} kl. {{time}}",
+    "itemProgress": "{{ticked}}/{{total}} avbockade",
+    "archived": "Evenemanget är arkiverat. Uppgifter kan inte längre bockas av."
   },
   "announcements": {
     "title": "Meddelanden",
