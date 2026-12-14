@@ -1,6 +1,6 @@
 Context:
-@context.md
-@skills/auth-flow.md
+@.claude/context.md
+@.claude/skills/auth-flow.md
 
 Plan first (before anything else):
 
