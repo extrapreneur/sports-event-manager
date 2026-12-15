@@ -16,8 +16,10 @@ name: 'Tenant restore preview (read-only)'
 #
 # THIS REPO IS PUBLIC, and so are its Actions runs: logs, summaries and
 # artifacts. So nothing about the result goes to GitHub — no summary beyond
-# "done", no artifact — the tenant id is masked in the logs, and the restore's
-# own output (row counts of every prod table) is not printed.
+# "done", no artifact — the tenant id is masked in the logs, and neither the
+# restore's nor the diff's own output is printed: stdout holds row counts of
+# every prod table, and stderr can quote prod rows and user uuids when a query
+# fails. On failure, stderr is stored privately instead (last step, B54).
 #
 # The restored copy holds real prod data, phone numbers included. It lives only
 # on this runner's disk and is gone when the job ends. The report holds counts
@@ -105,9 +107,15 @@ jobs:
           SLOT: ${{ inputs.slot }}
         run: |
           # stdout carries psql's "COPY <n>" for every prod table; not for a
-          # public log. Errors and the auth/storage fitting report are stderr.
-          scripts/ops/restore-prod-db.sh "weekly-slot-${SLOT}.tar.gz" \
-            "postgresql://postgres:postgres@127.0.0.1:54322/postgres" >/dev/null
+          # public log. Nor is stderr: a failing COPY quotes the whole row it
+          # failed on (DETAIL/CONTEXT), phone numbers included. It goes to a
+          # file that the last step stores privately if the job fails (B54).
+          if ! scripts/ops/restore-prod-db.sh "weekly-slot-${SLOT}.tar.gz" \
+            "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            >/dev/null 2>"$RUNNER_TEMP/restore-stderr.txt"; then
+            echo "::error::Restore failed. Details are stored privately, not in this log."
+            exit 1
+          fi
           # The script copies the archive's Storage files into the workspace
           # for a human to upload by hand. Nobody does that here.
           rm -rf restored-storage-*
@@ -119,9 +127,16 @@ jobs:
           DIFF_SLOT: ${{ steps.meta.outputs.label }}
         run: |
           [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
-          scripts/ops/diff-tenant.sh \
+          # stderr stays out of the public log: a failing psql query quotes the
+          # line it failed on, and the users check puts every user uuid the
+          # tenant refers to into its query (B54).
+          if ! scripts/ops/diff-tenant.sh \
             "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
-            "$LIVE_DB_URL" "$TENANT_ID" report >/dev/null
+            "$LIVE_DB_URL" "$TENANT_ID" report \
+            >/dev/null 2>"$RUNNER_TEMP/diff-stderr.txt"; then
+            echo "::error::Diff failed. Details are stored privately, not in this log."
+            exit 1
+          fi
 
       - name: Store the report where the Backups page reads it
         env:
@@ -146,8 +161,43 @@ jobs:
             --name "preview-${TENANT_ID}.json" \
             --metadata "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --only-show-errors >/dev/null
+          # An earlier failed run's error details are stale now.
+          az storage blob delete-batch --connection-string "$BLOB_CONN_STR" \
+            --source restore-previews --pattern "error-${TENANT_ID}.txt" \
+            --only-show-errors >/dev/null
           rm -rf report
 
       - name: Summary
         run: |
           echo "Preview stored. Open it in the app: System admin → Backups." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store error details privately
+        if: failure()
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+        run: |
+          # The restore and diff steps' stderr, which can quote prod rows and
+          # user uuids, go to the private restore-previews container as
+          # error-<tenant-id>.txt, never to this log. The app lists only
+          # preview-*.json there, so this file does not show on Backups.
+          OUT="$RUNNER_TEMP/error.txt"
+          : >"$OUT"
+          for STEP in restore diff; do
+            F="$RUNNER_TEMP/${STEP}-stderr.txt"
+            [ -s "$F" ] || continue
+            { echo "== ${STEP} step stderr"; cat "$F"; } >>"$OUT"
+          done
+          if [ ! -s "$OUT" ]; then
+            echo "No restore or diff error output to store."
+            exit 0
+          fi
+          az storage container create --connection-string "$BLOB_CONN_STR" \
+            --name restore-previews --public-access off --only-show-errors >/dev/null
+          az storage blob upload --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-previews \
+            --name "error-${TENANT_ID}.txt" \
+            --file "$OUT" \
+            --content-type text/plain \
+            --overwrite --only-show-errors >/dev/null
+          echo "Error details stored in the private restore-previews container."
