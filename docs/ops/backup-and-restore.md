@@ -419,6 +419,18 @@ and column names, never values) as `preview-<tenant-id>.json` in the private
 tenant's previous one; it masks the tenant id in the log and does not print
 the restore's output.
 
+**When a run fails**, the log only says so. The restore's and the diff's raw
+stderr go to the separate private `restore-errors` container as
+`error-<tenant-id>.txt` (not in `restore-previews`, which the app's read token
+can list). It holds raw stderr that may contain personal data, so open it
+locally and do not paste it anywhere. Its expiry is tracked in B55.
+
+```
+az storage blob download --connection-string "$BLOB_CONN_STR" \
+  --container-name restore-errors --name "error-<tenant-id>.txt" \
+  --file error.txt --only-show-errors
+```
+
 **The credential** the app reads previews with is
 `PROD_RESTORE_PREVIEW_READ_URL`: the `restore-previews` container URL with a
 SAS token carrying read + list on that container only. Creating or renewing

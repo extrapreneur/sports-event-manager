@@ -31,9 +31,10 @@
 # not the tenant's: a user can belong to several tenants. They are listed in
 # the report as out of scope rather than silently ignored.
 #
-# THE REPORT HOLDS IDS AND COUNTS, NEVER VALUES. It ends up as a workflow
-# artifact and in the run summary; the rows it describes hold phone numbers
-# and names. Changed rows are described by which columns differ, not how.
+# THE REPORT HOLDS IDS AND COUNTS, NEVER VALUES. It is stored privately as
+# preview-<tenant-id>.json in the restore-previews container and read on
+# System admin -> Backups; the rows it describes hold phone numbers and
+# names. Changed rows are described by which columns differ, not how.
 # ==============================================================================
 
 set -euo pipefail
