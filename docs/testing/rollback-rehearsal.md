@@ -406,10 +406,19 @@ behandling som inte ska ligga kvar på disk.
 
 Poängen är att träna uppslaget, inte att få rätt svar snabbt.
 
+Anslutningssträngen ligger i 1Password, **Work**-kontot: valvet "Viadal Event
+Manager", posten "Azure Blob sportsevtmgrprodsnaps", fältet password. Hela
+anslutningssträngen ligger i det fältet. Hämtas med `op read` enligt
+[backup-and-restore.md §4b](../ops/backup-and-restore.md), eller kopieras för hand.
+
 - [ ] Lista slottarna med datum:
       `az storage blob list --connection-string "$BLOB_CONN_STR" --container-name db-snapshots --prefix weekly-slot --query "[].{name:name, modified:properties.lastModified}" -o table`
+      PowerShell, med strängen inklistrad (behåll citattecknen, strängen innehåller `;`):
+      `az storage blob list --connection-string "passwordhere" --container-name db-snapshots --prefix weekly-slot --query "[].{name:name, modified:properties.lastModified}" -o table`
 - [ ] Läs metadatan på den du tror är nyast och bekräfta ISO-veckan:
       `az storage blob metadata show --connection-string "$BLOB_CONN_STR" --container-name db-snapshots --name weekly-slot-N.tar.gz`
+      PowerShell:
+      `az storage blob metadata show --connection-string "passwordhere" --container-name db-snapshots --name weekly-slot-N.tar.gz`
 - [ ] **Skriv ner hur lång tid det tog att bli säker.** Om det tog mer än en
       minut är namngivningen eller runbooken otydlig, och det är ett fynd.
 
@@ -1006,3 +1015,52 @@ som en slot som aldrig hunnit skrivas. Det är samma skillnad som fynd 3 från
 och säga till när en vecka saknas. Annars väljer den tryggt "den nyaste" utan
 att någon ser att den är två veckor gammal. Fyra slottar finns tidigast efter
 körningen söndag 2026-12-13 (v50 → slot 2). Steg A tas om först då.
+
+### Körning 2026-12-15 — Del 6 steg A omtagen (N94), PASS
+
+Omtagen enligt N94, nu när fyra slottar finns. Körd av Eddo på Windows
+(PowerShell). Samtidigt acceptanstest av det N25 levererade: System admin →
+Backups och restore-förhandsvisningen.
+
+**Steg 0: veckojobbet.** Körningarna 2026-11-29, 2026-12-06 och 2026-12-13 är
+gröna (`weekly-db-backup.yml`, schemalagda). Inget missat sedan fixen i PR #394.
+
+**Steg A: slottarna i Azure.**
+
+| Slot | Senast ändrad (UTC) | Vecka |
+| ---- | ------------------- | ----- |
+| 0    | 2026-11-29 12:09:04 | 48    |
+| 1    | 2026-12-06 12:10:01 | 49    |
+| 2    | 2026-12-13 03:33:49 | 50    |
+| 3    | 2026-11-22 11:38:32 | 47    |
+
+Metadata på slot 2: `isoweek` 50, `capturedat` 2026-12-13T03:33:48Z, `source`
+weekly-db-backup. Den nyaste var 2,2 dagar gammal. Precis det förväntade:
+sedan B23 räknas slotten som löpande veckor + 3 mod 4, inte ISO-vecka mod 4,
+men för 2026 ger båda samma slot.
+
+**Tid.** Själva uppslaget tog sekunder när kommandot väl var rätt. Att få fram
+ett kommando som gick att köra tog flera minuter. Det är fyndet nedan.
+
+**Backups-sidan i prod** visar "Complete", nyaste backup 2,2 dagar, och samma
+fyra veckor, slottar och tider som Azure, på minuten.
+
+**Restore-förhandsvisningar:**
+
+- micke-testar: öppnas och visar antal per tabell.
+- Eddo testar: öppnas och visar "No differences" (slot 0, v48, gjord ca
+  2026-12-01). Ett giltigt resultat, inget fel. Den är gjord före N86, så
+  `task_items`-tabellerna finns inte i dess tabellista; en ny körning tar med dem.
+- Viadal (den riktiga kunden): ingen förhandsvisning har någonsin körts.
+
+**Fynd 1 (åtgärdat i samma PR) — kommandona fungerade inte i PowerShell.**
+Steg A och runbooken gav bara bash: `export BLOB_CONN_STR=...` och
+`"$BLOB_CONN_STR"`. I PowerShell finns inte `export`, och variabeln måste
+skrivas `$env:BLOB_CONN_STR`. Steg A sa inte heller var strängen finns.
+Åtgärd: steg A pekar på 1Password-posten och har en PowerShell-rad med
+strängen inklistrad; runbooken §4b har PowerShell-varianten.
+
+**Fynd 2 (ej åtgärdat, egen diskussion) — Viadal har ingen
+förhandsvisning.** N68 ska skriva över riktiga tenants. Förhandsvisningen för
+den enda riktiga kunden har aldrig körts, så ingen har sett hur stor en
+återställning av Viadal skulle vara. Blockerar inte N94.
