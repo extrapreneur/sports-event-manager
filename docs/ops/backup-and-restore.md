@@ -219,6 +219,13 @@ export BLOB_CONN_STR="$(op read \
   --account extrapreneurab.1password.com)"
 ```
 
+On Windows PowerShell, `export` does not exist. Set the variable with
+`$env:BLOB_CONN_STR = op read "op://Viadal Event Manager/Azure Blob sportsevtmgrprodsnaps/password" --account extrapreneurab.1password.com`
+and write `$env:BLOB_CONN_STR` where the commands below say `"$BLOB_CONN_STR"`.
+Or skip the variable: copy the item's password field (it holds the whole
+connection string) and paste it into the command in quotes, e.g.
+`--connection-string "passwordhere"`. Keep the quotes: the string contains `;`.
+
 **Which slot is newest?** Not obvious from the names, by design — they rotate.
 Each blob carries metadata with the ISO week and capture timestamp:
 
