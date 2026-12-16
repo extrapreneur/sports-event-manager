@@ -1,0 +1,387 @@
+# N68 — Restore a single tenant (the write): implementation plan
+
+**Card:** N68 "Restore a single tenant: the write (N25 step 3)" (artifact
+`0d4a329a-8d47-4153-ac2f-c57f236e2fea`, item `N68`). Follows N25 steps 1-2 (Backups
+page, restore preview), N94 (restore drill step A) and B54 (preview stderr kept private).
+**Status:** Planned, not started. Plan written 2026-12-15 against `main` @ `06f46c2`.
+Open decisions are being worked through one at a time (§5): item 2 decided, item 3 under
+discussion, items 4-7 next.
+**Source of truth:** the card's `detail` and `note`; the 2026-12-15 notes override the
+detail where they conflict.
+
+---
+
+## 1. Decided (not reopened here)
+
+1. **Option C.** The restore is a GitHub Actions workflow started by hand in GitHub, like
+   the preview. No dispatch token in the app. Own GitHub environment with a required
+   reviewer. The new prod write credential exists only as a secret of that environment
+   (B56). Logs as silent as the preview's; stderr to private storage (the repo is public).
+2. **Inputs:** source + `tenant_id` + the tenant name typed as confirmation, checked by the
+   workflow. The source accepts any dump in `db-snapshots`, not only `weekly-slot-0..3`:
+   undo = the same restore with the pre-restore snapshot as its source.
+3. **Flow:** Backups → Restore previews → a tenant's preview → new "Restore this tenant"
+   section at the bottom of the preview page (source/tenant id to enter, which slot the preview is for, who
+   regains/loses access, claim conflicts that come back, warnings repeated) → link to the
+   restore workflow. The Backups page box becomes a short pointer to the previews.
+4. Access regain/lose and claim-conflict counts are added to `diff-tenant.sh` and the page.
+5. **Restoring a week means restoring that week.** A restore table in the backup gets the
+   backup's rows; a restore table missing from the backup is emptied for the tenant
+   (today `task_items`, `task_item_ticks`); keep-live tables are never touched.
+6. **The write:** one transaction with `session_replication_role = replica` (verified as
+   `postgres` in prod 2026-12-15). The transaction checks the tenant's referential
+   integrity itself before commit. Refuses if live changed since the preview. A prod
+   snapshot right before the write. An `audit_events` row (new action, e.g.
+   `tenant_restored`).
+7. **Files:** upload only files that restored rows reference and that are missing live.
+   Never delete files.
+8. **Deleted users (Eddo, 2026-12-15):** restored rows that point at an account deleted
+   since the backup get what deleting the account did to them at the time: each FK to
+   `auth.users` has its `ON DELETE` action applied (rows deleted, or the user id set to
+   null). The restore does not refuse because of them.
+9. **GDPR revival (Eddo, 2026-12-15): accepted, with a photo skip.** A restore can bring
+   back names, phones and avatars that the SEC-09 anonymisation erased after the backup.
+   Accepted because the jobs select by rule, not by memory: `anonymize_inactive_users()`
+   (03:00 nightly) and `list_gdpr_avatar_cleanup()` pick rows by
+   `auth.users.last_sign_in_at` ≥ 24 months, and `auth.users` is never restored, so the
+   next nightly run erases the revived rows again (at most about one day). Example: Anna
+   is anonymised on 1 March 2028; a restore of 28 February on 3 March brings her back; the
+   03:00 run that night erases her again. Not reachable before 2028-07-10 (oldest prod
+   sign-in 2026-07-10). The one addition: N68e does not upload avatar files for rows that
+   `list_gdpr_avatar_cleanup()` lists after the commit. Decision 8 does not cover this:
+   anonymisation never deletes accounts, and deleting an account only nulls `user_id`.
+10. **The `tenants` row (Eddo, 2026-12-15): never touched.** The restore leaves the whole
+    row live, `color_palette` included. Tier, name, slug, flags, SMS sender and
+    `sms_period_start` are system-admin decisions, not the club's data: a restore brings
+    back the club's data, not a tier upgrade made after the backup. `color_palette` is the
+    one column a tenant admin can change, but it is cosmetic and the club can set it back
+    in seconds, so restoring it is not worth an extra prod write. New columns on `tenants`
+    stay live with no further decision. `supabase/tenant-restore-tables.txt` moves
+    `tenants` from `restore` to `keep-live` in N68b, so the preview and the write agree.
+11. **Reviewers (Eddo, 2026-12-15): the same as the `production` environment.**
+    `fridisbredis` and `eduardoOlguin`, one approval is enough, "Prevent self-review" off.
+    This is the established prod-deploy flow and the wanted one: whoever starts the run
+    may approve it. The gate keeps the other repo writers (anyone can press Run) from
+    restoring without one of them, and keeps the write credential out of reach of every
+    other workflow. The undo is the pre-restore snapshot, not a second approver.
+12. **Write credential (Eddo, 2026-12-15): `postgres` for v1, as a `tenant-restore`
+    environment secret** (proven in prod for `session_replication_role`, decision 6). The
+    repo-level `PROD_DB_URL` stays as it is (risk 5). A dedicated restore role was not chosen: whether Supabase's `postgres` can grant
+    `SET ON PARAMETER session_replication_role` to another role is unknown, and testing it
+    would block N68c/N68d. It can be revisited later.
+13. **Pre-restore snapshot retention (Eddo, 2026-12-16): 28 days, deleted by an Azure
+    lifecycle rule** on the `pre-restore_` prefix in `db-snapshots`. The same as the
+    weekly slots (~28 days of every tenant's data), so no new retention class. The undo
+    window is 28 days. The snapshot is its own file next to `weekly-slot-0..3` and never
+    replaces a slot. Retention of the manual `snapshot-prod-db.sh` dumps is not covered
+    here and was not found documented.
+14. **What the restore removes from people (Eddo, 2026-12-16): (b) only, as a separate
+    card, not part of N68.** The workflow saves the two lists of §6 (people to re-invite;
+    shifts lost by people who stay) as a private file just before the write, deleted
+    after 28 days like the pre-restore snapshot. No list on the preview page (a). New
+    scope: a follow-up card, to be decided and prioritised on its own; N68a-f do not wait
+    for it.
+
+15. **No preview age limit (Eddo, 2026-12-16).** A preview is for one slot and one
+    tenant. To restore another slot, run a new preview of that slot first; the restore
+    refuses when the source or tenant does not match the stored preview. How old the
+    preview is does not matter.
+
+## 2. Steps (one PR each)
+
+### Dependencies
+
+| PR                     | Needs                                        | Parallel with |
+| ---------------------- | -------------------------------------------- | ------------- |
+| N68a migration         | nothing                                      | N68b, N68c    |
+| N68b preview additions | nothing                                      | N68a          |
+| N68c write script      | N68b (shared fingerprint SQL + report field) | N68a          |
+| N68d workflow          | N68c, and N68a **in prod**                   | —             |
+| N68e files             | N68d (runs as a step in its workflow)        | N68f          |
+| N68f UI                | N68b (report fields), N68d (the link target) | N68e          |
+
+Every PR is safe to deploy without the later ones. The one rule: **no real restore in prod
+before N68f** (the regain/lose list and "will be emptied" warnings are only readable on
+the page from then on). A `dry_run` before that is fine.
+
+The order differs from "migration → script → workflow → preview → UI": the preview
+additions move before the write script, because the write's "live changed?" check needs
+the fingerprint the preview stores.
+
+### N68a — audit action `tenant_restored`
+
+- **Files:** `supabase/migrations/<ts>_audit_tenant_restored.sql` (widen
+  `audit_events_action_check`; template `20261209145011_audit_tenant_sms_period_changed.sql`),
+  `src/types/app.ts:155` (action union), the audit-log label in
+  `public/locales/{en,sv}/admin.json`.
+- **DB change:** yes. Class `replace` (as the template), so a prod snapshot on the `Data:`
+  line. No new SQL function, so `database.ts` is unchanged.
+- **Local test:** `db reset`; insert a row with `action = 'tenant_restored'`; unit test for
+  the label.
+- **Depends on:** nothing. Must be in prod before the first real restore.
+
+### N68b — preview accepts any source and reports what the write needs
+
+- **`.github/workflows/restore-tenant-diff.yml`:** replace the `slot` choice (`:37`) with a
+  `source` string, checked against the same regex as `restore-prod-db.sh:131` and for
+  existence in `db-snapshots`. Write `source=` metadata; keep `slot`/`isoweek` for weekly
+  sources. Keep `restored-storage-*` until after the diff (today deleted at `:124`); the
+  file check needs it.
+- **`scripts/ops/diff-tenant.sh`, new report fields:**
+  - `live_fingerprint` per restore table: md5 over the live rows ordered by primary key,
+    all live columns. The query lives in a new shared `scripts/ops/tenant-fingerprint.sql`
+    so preview and write compute it identically.
+  - `access`: user ids that regain / lose access, and role changes (from `user_roles`).
+    Names are resolved by the app at display time.
+  - `claim_conflicts_returning`. **Educated guess:** already derivable as `would_add` on
+    `participant_claim_conflicts` (resolving a conflict deletes its row). Add the field
+    explicitly anyway.
+  - `blocking`: columns in live that are NOT NULL, have no default and are absent from the
+    backup. The write's `COPY` would fail on them; today they show only as column drift.
+  - `files`: per bucket, referenced / missing live / missing from the archive. Live is
+    checked read-only via `storage.objects`; no new secret.
+  - `source` (blob name) next to the existing `slot` label.
+- **`src/lib/backup/restore-previews.ts`:** new fields optional, so stored reports still
+  parse. An old-format report means "run a new preview".
+- **Runbook:** how a preview is started changes (free-text source); update §6 in the same PR.
+- **DB change:** none.
+- **Local test:** the harness from N68c; vitest fixtures for old and new report formats.
+- **Depends on:** nothing.
+
+### N68c — the write script
+
+- **Files:** `scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant> <preview.json>`,
+  `scripts/ops/tenant-fk-check.sql`. The integrity check stays script-side: no RPC exposed
+  through PostgREST, nothing for `database.ts`.
+- **Guard:** target must be localhost or the prod ref; refuse dev and perf refs. Backup DB
+  must be localhost.
+- **Before the transaction:** `\copy` each restore table's tenant rows out of the backup
+  (columns common to backup and live, filters from `tenant-scope.sql`).
+- **One `psql -1` run:**
+  1. `SET LOCAL lock_timeout`, `statement_timeout`, `session_replication_role = replica`.
+  2. `LOCK` the restore tables `IN SHARE ROW EXCLUSIVE MODE` (other tenants' writes wait
+     seconds, they do not fail).
+  3. Recompute fingerprints; refuse on mismatch with the preview. Inside the transaction,
+     under the locks, so nothing changes between check and write.
+  4. `DELETE` the tenant's rows: one-hop tables (filtered through a parent) first, then
+     `tenant_id` tables. The `tenants` row is never deleted or written (decision 10).
+  5. Restore tables missing from the backup: `DELETE` only (decision 5).
+  6. `\copy` the backup's rows in.
+  7. Apply each FK's `ON DELETE` action (`pg_constraint.confdeltype`) to rows whose parent
+     no longer exists — see risk 1. This includes FKs to `auth.users`, for accounts deleted
+     since the backup (decision 8).
+  8. Integrity check: every FK whose child table is in the tenant's scope, keep-live tables
+     and `auth.users` included. Errors name the constraint and a count, never values.
+  9. Insert the `audit_events` row: `actor_role = 'system_admin'`, `actor_user_id` null,
+     `detail` = source, preview time, run id.
+- **DB change:** none.
+- **Local test:** build an archive from the local seed with `supabase db dump`, restore it
+  into a second local database, mutate "live", then assert: tenant A equals the backup;
+  tenant B untouched; keep-live rows untouched; an injected orphan rolls the whole
+  transaction back; a changed fingerprint refuses. **Educated guess:** the hard part is a
+  second _migrated_ local database (auth and storage schemas). Settle it first: a second
+  stack with shifted ports, or a cloned database. If it is big, it becomes its own PR.
+- **Depends on:** N68b.
+
+### N68d — the restore workflow
+
+- **File:** `.github/workflows/restore-tenant.yml`, environment `tenant-restore`, same
+  `concurrency` group as the preview (a preview and a restore never run together).
+- **Inputs:** `source`, `tenant_id`, `tenant_name`, `dry_run`. Read from the event file and
+  masked, as the preview does.
+- **Steps:**
+  1. Read the stored preview: source and tenant match the inputs (no age limit, decision 15).
+  2. Check the typed name against prod (read-only).
+  3. Restore the source into the local stack (`restore-prod-db.sh`).
+  4. Pre-restore snapshot: dump prod (roles/schema/data, same three files as a weekly
+     slot), upload as `pre-restore_<ts>.tar.gz` with tenant/source/run metadata, check its
+     size. `snapshot-prod-db.sh` cannot run in Actions (risk 3): either extract the three
+     `supabase db dump` calls into a shared `scripts/ops/dump-prod-db.sh` or repeat them.
+  5. `restore-tenant.sh`. With `dry_run`, the transaction ends in `ROLLBACK`.
+  6. Re-run the diff; fail if any restore table still differs (the card's DONE WHEN).
+  7. Replace `preview-<tenant>.json` with that post-restore diff.
+  8. On failure, stderr to the private `restore-errors` container (B54 pattern).
+- **Also:** rewrite `docs/ops/backup-and-restore.md` §6; drop the "not built" text in the
+  preview workflow header.
+- **DB change:** none.
+- **Local test:** actionlint plus the N68c harness. The workflow itself cannot be tested
+  locally.
+- **Depends on:** N68c; N68a in prod.
+
+### N68e — files
+
+- **File:** `scripts/ops/restore-tenant-files.sh` with a hand-kept column → bucket map:
+  `events.logo_url`, `officials.avatar_url`, `participants.avatar_url`,
+  `event_info_sections.image_path`.
+- Only paths under `<tenantId>/`. Upload without upsert. Never delete.
+- Skip avatar files for rows that `list_gdpr_avatar_cleanup()` lists after the DB commit
+  (decision 9): the nightly cleanup would delete them again. Read-only RPC, already exists.
+  Reported as "skipped: due for GDPR removal".
+- Runs after the DB commit (storage is not transactional); a partial upload is reported,
+  not rolled back. Skipped for a pre-restore snapshot (no `storage/` folder).
+- **DB change:** none.
+- **Local test:** upload to the local stack's storage, delete, run the script.
+- **Depends on:** N68d.
+
+### N68f — UI
+
+- **`src/app/(system)/admin/backups/preview/[tenantId]/page.tsx`:** new "Restore this
+  tenant" section: source and tenant id to copy; the slot it is for, stated plainly: "This
+  preview is for slot 1 (week X). To restore another slot, run a new preview." (old format →
+  only "Run a new preview"); "Restore this tenant" is a link to the workflow in GitHub,
+  not a button that starts it (decision 1); who regains / loses access with names from live (fallback "deleted
+  user"); claim conflicts that come back; blocking columns; warnings (deleted users, column
+  drift, tables that **will be emptied**).
+- **`src/app/(system)/admin/backups/(list)/page.tsx:127-140`:** the "Restoring a tenant"
+  box becomes a one-line pointer to the previews.
+- **Sources:** list pre-restore snapshots ("Before the restore of &lt;tenant&gt;,
+  &lt;time&gt;"); `src/lib/backup/weekly-slots.ts` lists only `weekly-slot-*` today.
+- **Translations:** en and sv.
+- **Tests:** existing `page.test.tsx`, restore-previews tests.
+- **Depends on:** N68b, N68d.
+
+## 3. Manual steps outside the repo
+
+- [ ] GitHub environment `tenant-restore`, deployments from `main` only.
+- [ ] Required reviewers as on `production`: `fridisbredis` and `eduardoOlguin`, one
+      approval, "Prevent self-review" off (decision 11).
+- [ ] Environment secrets: write DB URL (direct connection or session-mode pooler, not
+      transaction mode); copy of `PROD_BLOB_CONNECTION_STRING`; `PROD_SUPABASE_URL` and the
+      service-role key (file uploads).
+- [ ] Azure lifecycle rule on the `pre-restore_` prefix: delete after 28 days (decision 13).
+- [ ] Check that the app's `db-snapshots` SAS can list `pre-restore_*` blobs.
+- [ ] N68a pushed to prod before the first restore.
+- [ ] A new-format preview on Viadal, then the first restore as `dry_run`.
+
+## 4. Risks and contradictions found in the code
+
+1. **Under `replica`, ON DELETE cascades do not fire** (they are triggers). Decision 2's
+   "sms_queue rows of newer announcements cascade away" will not happen by itself:
+   `sms_queue.announcement_id` is `on delete cascade` (`0030_sms_queue.sql:24`); likewise
+   `checklist_item_events.todo_id` and `feedback.event_id` (`on delete set null`). The
+   script must apply each FK's action itself (N68c step 7). Upside: delete-and-reinsert of
+   a surviving row keeps the keep-live rows that point at it; without `replica` the write
+   would delete `sms_queue` rows for every announcement.
+2. **"Re-diff first" outside the transaction is a race**, and the report has no live
+   fingerprint today (equal counts ≠ equal data). Fixed by N68b + N68c step 3.
+3. **`snapshot-prod-db.sh` cannot run in Actions:** needs `op`/1Password (`:84`), takes a
+   migration number, names files `<n>_pre-migration_`.
+4. **The preview assumes weekly slots:** `slot` choice 0-3 (`restore-tenant-diff.yml:37`),
+   metadata lookup builds `weekly-slot-${SLOT}`, `restore-previews.ts` and the page use
+   `slot`/`isoWeek`.
+5. **The environment-only credential may add nothing.** **Educated guess:** `PROD_DB_URL`
+   is already the `postgres` role at repo level ("a full prod DB URL",
+   `docs/handover/answers/sem-prod.md:134`). If the write credential is also `postgres`,
+   isolating it changes nothing until `PROD_DB_URL` moves to a read-only role.
+   **Resolved:** decision 12 (§1), accepted.
+6. **Required reviewer "Frida" vs the handover.** If Frida has left and is the only
+   reviewer, nobody can approve. Proposal: Frida and Eddo, with "Prevent self-review" on.
+   **Resolved:** decision 11 (§1), as on `production`: Frida or Eddo, self-review allowed.
+7. **Deleted users.** With the integrity check, any restore whose rows point at a user
+   deleted since the backup refuses — no tenant with a GDPR deletion since that week can be
+   restored. Alternative: apply `auth.users`' ON DELETE actions to those rows.
+   **Resolved:** decision 8 (§1), the alternative.
+8. **GDPR revival.** Restoring a week brings back names, phones and avatar files the
+   anonymisation job erased since (SEC-09, `list_gdpr_avatar_cleanup`). The preview only
+   flags deleted auth users. **Resolved:** decision 9 (§1), accepted: the nightly jobs
+   erase revived rows again within about a day; N68e skips their avatar files.
+9. **The `tenants` row restores system-admin columns** (tier, `sms_period_start`, sender
+   name): a billing rollback. The preview shows it only as changed columns.
+   **Resolved:** decision 10 (§1), the row is never touched.
+10. Minor: `restore-previews-card.tsx` is in `backups/_components/`, not
+    `(list)/_components/`.
+
+## 5. Open decisions
+
+**Before N68c:**
+
+1. ~~Deleted users (risk 7): refuse, or apply `auth.users`' ON DELETE actions?~~
+   Decided 2026-12-15: apply them (decision 8, §1).
+2. ~~GDPR revival (risk 8): accept, re-apply anonymisation, or refuse?~~ Decided
+   2026-12-15: accept, with the avatar skip in N68e (decision 9, §1).
+3. ~~`tenants` system-admin columns (risk 9): restore with the rest, or keep live?~~
+   Decided 2026-12-15: keep the whole row live, `color_palette` included (decision 10,
+   §1).
+4. ~~Reviewers (risk 6): Frida only, or Frida and Eddo with "Prevent self-review"?~~
+   Decided 2026-12-15: as on `production`, Frida or Eddo, "Prevent self-review" off
+   (decision 11, §1).
+5. ~~Write credential: `postgres`, or a new role?~~ Decided 2026-12-15: `postgres` as a
+   `tenant-restore` environment secret (decision 12, §1).
+
+**Before N68d:**
+
+6. ~~Pre-restore snapshot retention.~~ Decided 2026-12-16: 28 days via an Azure lifecycle
+   rule (decision 13, §1).
+
+7. ~~What the restore removes from people (§6)?~~ Decided 2026-12-16: (b) only, a private
+   file deleted after 28 days, as a separate card outside N68 (decision 14, §1).
+
+**Technical unknown:** a second migrated local database for the N68c harness (§2, N68c).
+
+## 6. Suggestion: show and save what the restore removes from people
+
+Found 2026-12-15 while walking through decision 5. Decision 5 (Frida, 2026-11-25) stays as
+made: people added after the backup lose access. This section is about what follows from
+it, which the decision does not cover.
+
+### The problem
+
+Restoring week 3 when people were added in week 4:
+
+- Their accounts stay (`auth.users` is never restored), but their rows in the tenant are
+  deleted: role, `officials` row, event membership, shifts.
+- Getting them back is the normal admin flow, one person at a time: invite again with name
+  and phone (the invite finds the existing account by phone,
+  `src/app/api/officials/route.ts:152`), make them admin again if they were, add them to
+  their events, schedule their shifts again.
+- The shifts do not come back with the person. `assignments.official_id` points at the
+  `officials` row, and the re-invite creates a new row with a new id.
+- People who were already there in week 3 lose every shift created for them after the
+  backup too, while keeping their access.
+
+In a real incident this can be many people (a bulk invite in the week after the backup).
+Today the preview gives only counts per table, and after the restore the names, phones and
+schedules of what was removed are no longer in the app: the only copy is the pre-restore
+snapshot, which the app cannot read. Nobody can rebuild what they cannot see.
+
+### Suggestion
+
+Two lists, captured **before** the write:
+
+1. **People to re-invite:** name, phone, role, their events and their shifts.
+2. **Shifts lost for people who stay:** person, event, work area, time.
+
+Both:
+
+- **(a) on the preview page, before the restore**, at the top of the "Restore this tenant"
+  section, with copy/print. Frida sees exactly what she approves. Example:
+  "10 people lose access and must be invited again", then the list.
+- **(b) saved privately by the workflow just before the write**, and shown on the Backups
+  page afterwards as "What the restore removed", so the list survives the restore and
+  cannot be forgotten.
+
+### What it costs
+
+- **N68b:** the report needs per-person detail, not only counts. That is personal data
+  (names, phones) in the preview, where today it holds ids and counts only. Either the
+  report keeps ids and the page resolves names from live before the restore (enough for
+  (a)), or the per-person detail lives only in (b)'s private file.
+- **N68d:** a step that writes the list to private storage before the write.
+- **N68f:** the list at the top of the restore section, and a "What the restore removed"
+  view on the Backups page.
+- **Retention:** (b) is names, phones and schedules in a private Blob file. Proposal: the
+  same retention as the pre-restore snapshot (§5, 6), since it serves the same undo window.
+
+### Decided
+
+Decision 14 (§1): (b) only, as a separate card outside N68. Not (a).
+
+## 7. Board
+
+Sub-cards N68a-f, one per PR above: the board's Done means in prod, and N68a and N68b reach
+prod on their own, well before the rest. N68 stays as the umbrella with the end-to-end DONE
+WHEN. The open decisions in §5 are not PRs; they belong on N68 itself.
+
+Follow-up card, outside N68:
+
+- N95: save what the restore removes from people as a private file (decision 14, §6 (b)).

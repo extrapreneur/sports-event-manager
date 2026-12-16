@@ -13,7 +13,8 @@ tell how stale it is.
 
 Not every task needs one. Most work goes straight to a branch.
 
-| Plan                                                           | Card | State                                       |
-| -------------------------------------------------------------- | ---- | ------------------------------------------- |
-| [n21-participant-admin-plan.md](n21-participant-admin-plan.md) | N21  | Blocked on Peter (card: Question for Peter) |
-| [n83-nonce-csp-plan.md](n83-nonce-csp-plan.md)                 | N83  | Planned, not started                        |
+| Plan                                                                 | Card | State                                       |
+| -------------------------------------------------------------------- | ---- | ------------------------------------------- |
+| [n21-participant-admin-plan.md](n21-participant-admin-plan.md)       | N21  | Blocked on Peter (card: Question for Peter) |
+| [n83-nonce-csp-plan.md](n83-nonce-csp-plan.md)                       | N83  | Planned, not started                        |
+| [n68-tenant-restore-write-plan.md](n68-tenant-restore-write-plan.md) | N68  | Planned, not started                        |
