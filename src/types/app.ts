@@ -153,6 +153,9 @@ export type AuditAction =
   // N88 (migration 20261209145011): a system admin moved the start of a
   // tenant's SMS subscription year (tenants.sms_period_start).
   | 'tenant_sms_period_changed'
+  // N68 (migration 20261216123315): a system admin restored one tenant from a
+  // backup.
+  | 'tenant_restored'
 export type AuditTargetType = 'user_role' | 'tenant' | 'official' | 'announcement' | 'participant'
 // Match migration 0038's CHECK constraint (SEC-07-rest). Separate from
 // AuditAction/audit_events — see docs/adr/0001 category 5.
