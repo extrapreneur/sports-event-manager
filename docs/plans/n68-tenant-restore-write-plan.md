@@ -100,6 +100,9 @@ detail where they conflict.
 | N68e files             | N68d (runs as a step in its workflow)        | N68f          |
 | N68f UI                | N68b (report fields), N68d (the link target) | N68e          |
 
+The test harness (two local migrated databases, `scripts/ops/test/restore-harness.sh`)
+lands first, as its own small PR before N68b. N68b, N68c and N68d reuse it.
+
 Every PR is safe to deploy without the later ones. The one rule: **no real restore in prod
 before N68f** (the regain/lose list and "will be emptied" warnings are only readable on
 the page from then on). A `dry_run` before that is fine.
@@ -144,7 +147,8 @@ the fingerprint the preview stores.
   parse. An old-format report means "run a new preview".
 - **Runbook:** how a preview is started changes (free-text source); update §6 in the same PR.
 - **DB change:** none.
-- **Local test:** the harness from N68c; vitest fixtures for old and new report formats.
+- **Local test:** the test harness (`scripts/ops/test/restore-harness.sh`); vitest fixtures
+  for old and new report formats.
 - **Depends on:** nothing.
 
 ### N68c — the write script
@@ -174,12 +178,10 @@ the fingerprint the preview stores.
   9. Insert the `audit_events` row: `actor_role = 'system_admin'`, `actor_user_id` null,
      `detail` = source, preview time, run id.
 - **DB change:** none.
-- **Local test:** build an archive from the local seed with `supabase db dump`, restore it
-  into a second local database, mutate "live", then assert: tenant A equals the backup;
-  tenant B untouched; keep-live rows untouched; an injected orphan rolls the whole
-  transaction back; a changed fingerprint refuses. **Educated guess:** the hard part is a
-  second _migrated_ local database (auth and storage schemas). Settle it first: a second
-  stack with shifted ports, or a cloned database. If it is big, it becomes its own PR.
+- **Local test:** the test harness (`scripts/ops/test/restore-harness.sh setup`) gives a
+  restored "backup" database and a "live" one. Mutate live, then assert: tenant A equals
+  the backup; tenant B untouched; keep-live rows untouched; an injected orphan rolls the
+  whole transaction back; a changed fingerprint refuses.
 - **Depends on:** N68b.
 
 ### N68d — the restore workflow
@@ -203,7 +205,7 @@ the fingerprint the preview stores.
 - **Also:** rewrite `docs/ops/backup-and-restore.md` §6; drop the "not built" text in the
   preview workflow header.
 - **DB change:** none.
-- **Local test:** actionlint plus the N68c harness. The workflow itself cannot be tested
+- **Local test:** actionlint plus the test harness (`scripts/ops/test/restore-harness.sh`). The workflow itself cannot be tested
   locally.
 - **Depends on:** N68c; N68a in prod.
 
@@ -315,7 +317,11 @@ the fingerprint the preview stores.
 7. ~~What the restore removes from people (§6)?~~ Decided 2026-12-16: (b) only, a private
    file deleted after 28 days, as a separate card outside N68 (decision 14, §1).
 
-**Technical unknown:** a second migrated local database for the N68c harness (§2, N68c).
+**Technical unknown (resolved):** a second migrated local database for the harness. Two
+databases inside the one local stack, made with `pg_dump` / `pg_restore` from `postgres`.
+Not `CREATE DATABASE ... TEMPLATE`: the stack's own services hold connections to
+`postgres`, and Postgres refuses a template that is in use. The backup database is then
+restored over itself through `restore-prod-db.sh` (new `LOCAL_ARCHIVE_PATH` input).
 
 ## 6. Suggestion: show and save what the restore removes from people
 

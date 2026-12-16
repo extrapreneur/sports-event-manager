@@ -15,7 +15,8 @@
 # against the wrong target under pressure.
 #
 # REQUIRES:
-#   - 1Password CLI (`op`), signed in — unless BLOB_CONN_STR is set (below)
+#   - 1Password CLI (`op`), signed in — unless BLOB_CONN_STR or
+#     LOCAL_ARCHIVE_PATH is set (below)
 #   - psql (part of a full Postgres install)
 #
 # NON-INTERACTIVE USE (N25: .github/workflows/restore-tenant-diff.yml)
@@ -25,6 +26,12 @@
 #   RESTORE_CONFIRM=restore            answers the "Type 'restore'" prompt
 # Neither weakens the prod guard below: that one still has no override. The
 # workflow only ever restores into the throwaway local stack on its own runner.
+#
+# LOCAL ARCHIVE (N68 test harness: scripts/ops/test/restore-harness.sh)
+#   LOCAL_ARCHIVE_PATH=<file>          restore this local .tar.gz instead of
+#                                      downloading <blob-name> from Azure. No
+#                                      1Password and no `az` needed. <blob-name>
+#                                      is then only a label, but is still checked.
 #
 # USAGE:
 #   scripts/ops/restore-prod-db.sh <blob-name> <target-db-url> [--include-roles]
@@ -142,8 +149,8 @@ if [[ "${TARGET_DB_URL}" == *"rauvaxuypujbeintnnoe"* ]]; then
   exit 1
 fi
 
-if [[ -z "${BLOB_CONN_STR:-}" ]] && ! command -v op >/dev/null 2>&1; then
-  echo "ERROR: 1Password CLI (op) not found, and BLOB_CONN_STR is not set." >&2
+if [[ -z "${BLOB_CONN_STR:-}" && -z "${LOCAL_ARCHIVE_PATH:-}" ]] && ! command -v op >/dev/null 2>&1; then
+  echo "ERROR: 1Password CLI (op) not found, and neither BLOB_CONN_STR nor LOCAL_ARCHIVE_PATH is set." >&2
   exit 1
 fi
 
@@ -155,7 +162,7 @@ fi
 # stderr is NOT merged into this capture (no 2>&1) — see the matching note
 # in snapshot-prod-db.sh for why: a stray op warning must not silently end
 # up concatenated into the connection string.
-if [[ -z "${BLOB_CONN_STR:-}" ]]; then
+if [[ -z "${BLOB_CONN_STR:-}" && -z "${LOCAL_ARCHIVE_PATH:-}" ]]; then
   BLOB_CONN_STR="$(op read "op://Viadal Event Manager/Azure Blob sportsevtmgrprodsnaps/password" --account extrapreneurab.1password.com)" || {
     echo "ERROR: could not read the Azure Blob connection string from 1Password." >&2
     exit 1
@@ -165,13 +172,22 @@ fi
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "${WORKDIR}"' EXIT
 
-echo "==> Downloading ${BLOB_NAME}..."
-az storage blob download \
-  --connection-string "${BLOB_CONN_STR}" \
-  --container-name db-snapshots \
-  --name "${BLOB_NAME}" \
-  --file "${WORKDIR}/${BLOB_NAME}" \
-  --only-show-errors
+if [[ -n "${LOCAL_ARCHIVE_PATH:-}" ]]; then
+  echo "==> Using local archive ${LOCAL_ARCHIVE_PATH} (no download)..."
+  if [[ ! -f "${LOCAL_ARCHIVE_PATH}" ]]; then
+    echo "ERROR: LOCAL_ARCHIVE_PATH is not a file: ${LOCAL_ARCHIVE_PATH}" >&2
+    exit 1
+  fi
+  cp "${LOCAL_ARCHIVE_PATH}" "${WORKDIR}/${BLOB_NAME}"
+else
+  echo "==> Downloading ${BLOB_NAME}..."
+  az storage blob download \
+    --connection-string "${BLOB_CONN_STR}" \
+    --container-name db-snapshots \
+    --name "${BLOB_NAME}" \
+    --file "${WORKDIR}/${BLOB_NAME}" \
+    --only-show-errors
+fi
 
 echo "==> Extracting..."
 tar -xzf "${WORKDIR}/${BLOB_NAME}" -C "${WORKDIR}"

@@ -20,6 +20,7 @@
     "db:types": "supabase gen types typescript --project-id lhflutwvwvzawzbcuwup --schema public > src/types/database.ts && prettier --write src/types/database.ts",
     "db:types:prod": "supabase gen types typescript --project-id rauvaxuypujbeintnnoe --schema public > src/types/database.ts && prettier --write src/types/database.ts",
     "seed:dev": "tsx scripts/seed-dev.ts",
+    "test:restore-harness": "bash scripts/ops/test/restore-harness.test.sh",
     "seed:dev:local": "node scripts/seed-dev-local.mjs",
     "seed:perf": "tsx scripts/seed-perf.ts",
     "seed:perf:clean": "tsx scripts/seed-perf-clean.ts",
