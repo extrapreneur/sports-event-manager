@@ -96,7 +96,7 @@ detail where they conflict.
 | N68a migration         | nothing                                      | N68b, N68c    |
 | N68b preview additions | nothing                                      | N68a          |
 | N68c write script      | N68b (shared fingerprint SQL + report field) | N68a          |
-| N68d workflow          | N68c, and N68a **in prod**                   | —             |
+| N68d workflow          | N68c, and N68a **in prod** before a real run | —             |
 | N68e files             | N68d (runs as a step in its workflow)        | N68f          |
 | N68f UI                | N68b (report fields), N68d (the link target) | N68e          |
 
@@ -375,11 +375,19 @@ Both:
 
 Decision 14 (§1): (b) only, as a separate card outside N68. Not (a).
 
-## 7. Board
+## 7. Board and deploy
 
-Sub-cards N68a-f, one per PR above: the board's Done means in prod, and N68a and N68b reach
-prod on their own, well before the rest. N68 stays as the umbrella with the end-to-end DONE
-WHEN. The open decisions in §5 are not PRs; they belong on N68 itself.
+Decided 2026-12-16 (Eddo): each PR above merges to main and so reaches dev. Prod gets N68
+in **one deploy at the end**, once N68a-f are all on dev. Only Eddo deploys to prod, so no
+other deploy carries the parts early; if an unrelated fix is deployed first, the merged
+parts go along, which is safe (every PR is safe in prod without the later ones).
+
+Before that deploy: take a fresh prod snapshot and put its filename on N68a's `Data:` line.
+The one taken on 2026-12-16 will be stale by then.
+
+No sub-cards: progress is a dated note per part on N68 ("N68x on dev"). N68 is Done when the
+final deploy is in prod and its DONE WHEN holds. The open decisions in §5 are not PRs; they
+belong on N68 itself.
 
 Follow-up card, outside N68:
 
