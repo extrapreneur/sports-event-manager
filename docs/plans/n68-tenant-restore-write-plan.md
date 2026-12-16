@@ -112,12 +112,11 @@ the fingerprint the preview stores.
 
 - **Files:** `supabase/migrations/<ts>_audit_tenant_restored.sql` (widen
   `audit_events_action_check`; template `20261209145011_audit_tenant_sms_period_changed.sql`),
-  `src/types/app.ts:155` (action union), the audit-log label in
-  `public/locales/{en,sv}/admin.json`.
+  `src/types/app.ts:155` (action union). No locale label: there is no audit-log page
+  (nothing in `src` reads `audit_events`), and no other action has a label.
 - **DB change:** yes. Class `replace` (as the template), so a prod snapshot on the `Data:`
   line. No new SQL function, so `database.ts` is unchanged.
-- **Local test:** `db reset`; insert a row with `action = 'tenant_restored'`; unit test for
-  the label.
+- **Local test:** `db reset`; insert a row with `action = 'tenant_restored'`.
 - **Depends on:** nothing. Must be in prod before the first real restore.
 
 ### N68b — preview accepts any source and reports what the write needs
