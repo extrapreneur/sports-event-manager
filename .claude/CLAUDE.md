@@ -22,6 +22,24 @@ Multi-tenant sports event web platform. Each tenant is a sports organization or 
 
 ---
 
+## How Eddo likes to work
+
+- Plain, simple language. He understands the topic; complicated wording is
+  what confuses. Short sentences, everyday words, no jargon.
+- No walls of text. Short bullets, one point each.
+- Simple question → simple answer first (yes/no, one line).
+- Explain flows as a click-path, one step per bullet:
+  "I am admin > I go to Backups > I see … > I click … > I see …".
+  Mechanism only if asked.
+- When he steps through something, answer each step yes/no plus a short
+  correction. Don't jump ahead.
+- Anchor on what already exists ("same as the prod deploy approval").
+- Incremental changes, one thing at a time.
+- Background: React, SQL, some .NET. Newer to Next.js, Docker, and Azure.
+- English by default.
+- Uses VS Code with Claude extension and claude.ai in browser.
+- Values aesthetics — clean, spacious, elegant design in UI work.
+
 ## How Frida likes to work
 
 - Prefers understanding over copy-paste. Explain the "why" alongside the "what."
