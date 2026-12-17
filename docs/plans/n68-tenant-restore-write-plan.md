@@ -267,6 +267,14 @@ every foreign key, column defaults and identity/generated columns, and the
      N68d).
   10. `COMMIT`, or `ROLLBACK` with `--dry-run`.
 
+- **Exit codes:** 0 committed, or a dry run that passed every check; 1 refused, nothing
+  written; 2 usage; 3 unexpected error, rolled back. psql exits 3 for every SQL error,
+  so every refusal raised in SQL starts its message with `Refused:` and the script reads
+  the error line to tell the two apart. If the connection drops at the `COMMIT`, the
+  result is unknown: the script exits 3 and says to look for the `tenant_restored`
+  audit row with the run id. A rerun is safe: it refuses, because a committed restore
+  changed live since the preview.
+
 - **Output:** counts only. Per table: rows deleted / inserted. Per FK: rows cascaded /
   nulled. N68d can put it in the job summary.
 

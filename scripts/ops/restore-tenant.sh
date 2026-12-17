@@ -183,6 +183,9 @@ fi
 [[ "$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'tenant_in_live', '')")" == "true" ]] ||
   refuse "the tenant is not in live (or the preview predates that field). A restore never creates the tenants row (decision 10)."
 
+# When the preview ran, for the audit row.
+PREVIEW_AT="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'generated_at', '')")"
+
 # Columns the COPY cannot fill: in live only, NOT NULL, no default.
 BLOCKING="$(preview_sql "
   SELECT coalesce(string_agg(format('%s (%s)', b ->> 'table', b ->> 'columns'), ', '), '')
@@ -367,7 +370,7 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
     echo "SELECT :'fingerprint_md5' = :'fp_expected_$N' AS fp_ok \\gset"
     echo '\if :fp_ok'
     echo '\else'
-    echo "DO \$\$ BEGIN RAISE EXCEPTION 'Live changed since the preview ($T). Run a new preview.'; END \$\$;"
+    echo "DO \$\$ BEGIN RAISE EXCEPTION 'Refused: live changed since the preview ($T). Run a new preview.'; END \$\$;"
     echo '\endif'
   done <"$WORK/plan"
   echo '\echo ==> Live is unchanged since the preview.'
@@ -417,13 +420,50 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
   echo "\\i '$(to_native "$(cd "$(dirname "$0")" && pwd)/tenant-fk-check.sql")'"
   echo '\echo ==> Integrity check passed.'
 
-  # Step 9 (audit row) and the commit follow in later commits. Until then
-  # the transaction always rolls back: a restore must not commit without
-  # its audit row.
-  echo 'ROLLBACK;'
-  echo '\echo NOT IMPLEMENTED: audit row and commit. Rolled back, nothing was written.'
+  # 9. The audit row (decision 3). audit_events is keep-live: the restore
+  #    never deletes it, so this row survives. Who ran the restore is found
+  #    through the run id. Values go in as -v variables; empty means null.
+  PSQL_VARS+=(-v "audit_tenant=$TENANT" -v "audit_source=${RESTORE_SOURCE:-}"
+    -v "audit_preview_at=$PREVIEW_AT" -v "audit_run_id=${RESTORE_RUN_ID:-}")
+  echo "INSERT INTO public.audit_events (actor_user_id, actor_role, action, tenant_id, target_type, target_id, detail)
+        VALUES (NULL, 'system_admin', 'tenant_restored', :'audit_tenant'::uuid, 'tenant', :'audit_tenant'::uuid,
+                jsonb_build_object('source', nullif(:'audit_source', ''),
+                                   'preview_generated_at', nullif(:'audit_preview_at', ''),
+                                   'run_id', nullif(:'audit_run_id', '')));"
+  echo '\echo ==> Audit row written.'
+
+  # 10. COMMIT, or ROLLBACK for --dry-run (every step above ran, locks included).
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo 'ROLLBACK;'
+    echo '\echo ==> Dry run: every check passed. Rolled back, nothing was written.'
+  else
+    echo 'COMMIT;'
+    echo '\echo ==> Committed. The tenant is restored.'
+  fi
 } >"$SQL"
 
+# Exit codes: 0 committed (or a dry run that passed), 1 refused, 2 usage,
+# 3 unexpected error. psql exits 3 for any SQL error, a refusal included: the
+# SQL refusals all start with "Refused:", so the error line tells them apart.
+# stderr goes to a private file first (nothing else writes to it: no notices),
+# then out unchanged.
 echo "==> Restoring (one transaction)..."
-psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" | tr -d '\r'
+RC=0
+psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" 2>"$WORK/psql.err" | tr -d '\r' || RC=$?
+tr -d '\r' <"$WORK/psql.err" >&2
+
+if [[ $RC -eq 0 ]]; then
+  exit 0
+fi
+if [[ $RC -eq 3 ]] && grep -q 'ERROR: *Refused:' "$WORK/psql.err"; then
+  echo "REFUSED: the restore stopped at a check and rolled back. Nothing was written." >&2
+  exit 1
+fi
+if [[ $RC -eq 2 ]]; then
+  # The connection dropped. If it dropped during COMMIT, the result is unknown.
+  echo "ERROR: the connection to the target was lost. If it dropped at the commit, the restore may have committed." >&2
+  echo "       Check audit_events for a tenant_restored row with this run id. A rerun is safe: it refuses if live changed." >&2
+  exit 3
+fi
+echo "ERROR: the restore failed (psql exit $RC) and rolled back. Nothing was written." >&2
 exit 3
