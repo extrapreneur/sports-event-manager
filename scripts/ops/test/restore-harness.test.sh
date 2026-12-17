@@ -112,6 +112,10 @@ LOGO="$(sql_live -c "SELECT substring(logo_url from '/public/logos/(.+)$') FROM 
 mkdir -p "$(dirname "${OUT}/storage/logos/${LOGO}")"
 : >"${OUT}/storage/logos/${LOGO}"
 
+# A restore table the backup predates, as prod's slots predate N86's tables:
+# live has it, the backup does not. Nothing references task_item_ticks.
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "DROP TABLE public.task_item_ticks"
+
 echo "==> Running diff-tenant.sh..."
 # No Windows workaround here: diff-tenant.sh handles Windows psql itself
 # (N68b), and this run proves it.
@@ -125,6 +129,13 @@ DIFF_SOURCE=weekly-slot-0.tar.gz \
 
 # live's events fingerprint, computed directly, to compare with the report's.
 FP_EVENTS="$(sql_live -v table=events -v filter="tenant_id = '${TENANT_A}'" -v order_by='"id"' \
+  -f "${REPO}/scripts/ops/tenant-fingerprint.sql")"
+
+FP_TICKS="$(sql_live -v table=task_item_ticks -v filter="tenant_id = '${TENANT_A}'" \
+  -v order_by="$(sql_live -c "SELECT string_agg(quote_ident(a.attname), ',' ORDER BY k.ord)
+      FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+      WHERE i.indrelid = 'public.task_item_ticks'::regclass AND i.indisprimary")" \
   -f "${REPO}/scripts/ops/tenant-fingerprint.sql")"
 
 check() { # $1 = description, $2 = SQL expression, $3 = table to show on failure
@@ -163,6 +174,10 @@ check "every restore table has a live_fingerprint" \
                WHERE NOT (x ->> 'keep_live')::boolean
                  AND NOT coalesce((x ->> 'missing_in_live')::boolean, false)
                  AND coalesce(x ->> 'live_fingerprint', '') !~ '^[0-9a-f]{32}$')"
+check "task_item_ticks (dropped from the backup) is new in live" \
+  "' ' || (r ->> 'tables_new_in_live') || ' ' LIKE '% task_item_ticks %'"
+check "new in live: task_item_ticks has a fingerprint equal to tenant-fingerprint.sql on live" \
+  "r -> 'new_in_live_fingerprints' ->> 'task_item_ticks' = '${FP_TICKS}'"
 check "keep-live tables have no live_fingerprint" \
   "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
                WHERE (x ->> 'keep_live')::boolean AND x ? 'live_fingerprint')"

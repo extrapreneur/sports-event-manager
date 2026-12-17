@@ -193,13 +193,18 @@ preview_sql "
   SELECT x ->> 'table', coalesce(x ->> 'live_fingerprint', '')
   FROM jsonb_array_elements(coalesce((:'report')::jsonb -> 'tables', '[]')) AS x
   WHERE NOT coalesce((x ->> 'missing_in_live')::boolean, false)" |
-  sed '/^$/d' | sort >"$WORK/preview_fingerprints"
+  sed '/^$/d' >"$WORK/preview_fingerprints"
 # Restore tables live has but the backup lacks: the restore empties them for
-# the tenant (decision 5), so the preview has no backup side to fingerprint.
+# the tenant (decision 5). The preview fingerprints their live rows separately.
 NEW_IN_LIVE=" $(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'tables_new_in_live', '')") "
+for T in $NEW_IN_LIVE; do
+  [[ "$RESTORE" == *" $T "* ]] || continue
+  echo "$T|$(preview_sql "SELECT coalesce((:'report')::jsonb -> 'new_in_live_fingerprints' ->> '$T', '')")" >>"$WORK/preview_fingerprints"
+done
+sort -o "$WORK/preview_fingerprints" "$WORK/preview_fingerprints"
 
-# Every restore table the preview compared must carry a fingerprint. One
-# without it is from before N68b: the write cannot tell if live changed.
+# Every restore table the preview saw must carry a fingerprint. One without
+# it is from before N68b/N68c: the write cannot tell if live changed.
 while IFS='|' read -r T FP; do
   if [[ "$RESTORE" == *" $T "* && -z "$FP" ]]; then
     refuse "the preview has no fingerprint for $T (an older preview). Run a new preview."
@@ -220,9 +225,9 @@ while read -r T; do
     refuse "$T is not classified in supabase/tenant-restore-tables.txt."
   fi
   [[ "$RESTORE" == *" $T "* ]] || continue
-  # A restore table must have been seen by the preview: fingerprinted, or
-  # listed as missing from the backup. Neither: created after the preview.
-  if ! grep -q "^${T}|." "$WORK/preview_fingerprints" && [[ "$NEW_IN_LIVE" != *" $T "* ]]; then
+  # A restore table must have been fingerprinted by the preview (compared
+  # with the backup, or new in live). Not at all: created after the preview.
+  if ! grep -q "^${T}|." "$WORK/preview_fingerprints"; then
     refuse "$T was created after the preview. Run a new preview."
   fi
 done <"$WORK/target_tables"

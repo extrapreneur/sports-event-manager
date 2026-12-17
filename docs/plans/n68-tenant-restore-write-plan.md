@@ -222,6 +222,15 @@ every foreign key, column defaults and identity/generated columns, and the
     NOT NULL column.
   - Every restore table in live must have a fingerprint in the preview. A table without
     one was created after the preview → refuse.
+  - **Added 2026-12-17 (Eddo, option B):** restore tables that are new in live (missing
+    from the backup, emptied by decision 5) were not fingerprinted, so live changes
+    there after the preview went unnoticed. `diff-tenant.sh` now also reports
+    `new_in_live_fingerprints` (`{"table": "md5"}`, key and filter from live), and the
+    write checks them like every other fingerprint. A preview without them → "Run a
+    new preview."
+  - **Also refused (added in the build):** the tenant not in live (the `tenants` row is
+    never created, decision 10), and a tenant table in live that is not classified in
+    `supabase/tenant-restore-tables.txt`.
 
 - **Before the transaction (read-only):**
   - `tenant-scope.sql` against the backup → table + filter, as the preview does.
