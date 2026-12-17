@@ -91,6 +91,20 @@ sql_live -c "DELETE FROM public.official_events WHERE official_id = md5('harness
 OFFICIAL_USER="$(sql_live -c "SELECT md5('harness-official-user')::uuid")"
 EVENT_A1="$(sql_live -c "SELECT md5('harness-a1')::uuid")"
 
+# 7. A user with a role in the backup but none in live: regains access.
+#    Another with different roles in backup and live: a role change.
+REGAIN_USER="$(sql_live -c "SELECT md5('harness-regain-user')::uuid")"
+CHANGE_USER="$(sql_live -c "SELECT md5('harness-change-user')::uuid")"
+for URL in "${BACKUP_DB_URL}" "${LIVE_DB_URL}"; do
+  psql "${URL}" -X -q -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO auth.users (id) VALUES ('${REGAIN_USER}'), ('${CHANGE_USER}')"
+done
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO public.user_roles (user_id, tenant_id, role) VALUES
+        ('${REGAIN_USER}', '${TENANT_A}', 'tenant_admin'),
+        ('${CHANGE_USER}', '${TENANT_A}', 'tenant_admin')"
+sql_live -c "INSERT INTO public.user_roles (user_id, tenant_id, role) VALUES ('${CHANGE_USER}', '${TENANT_A}', 'official')"
+
 # A stand-in for the archive's Storage files as restore-prod-db.sh extracts
 # them (<dir>/<bucket>/<name>), holding the fixture's logo.
 LOGO="$(sql_live -c "SELECT substring(logo_url from '/public/logos/(.+)$') FROM public.events
@@ -152,14 +166,17 @@ check "every restore table has a live_fingerprint" \
 check "keep-live tables have no live_fingerprint" \
   "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
                WHERE (x ->> 'keep_live')::boolean AND x ? 'live_fingerprint')"
-check "access: the user added in live loses access, nobody regains" \
-  "r -> 'access' -> 'lose' = '[\"${NEW_USER}\"]'::jsonb
-   AND r -> 'access' -> 'regain' = '[]'::jsonb AND r -> 'access' -> 'role_changes' = '[]'::jsonb"
+check "access: the user added in live loses access" \
+  "r -> 'access' -> 'lose' = '[\"${NEW_USER}\"]'::jsonb"
+check "access: the user with a role only in the backup regains access" \
+  "r -> 'access' -> 'regain' = '[\"${REGAIN_USER}\"]'::jsonb"
+check "access: the user with other roles in live is a role change, with both role lists" \
+  "r -> 'access' -> 'role_changes' = '[{\"user_id\": \"${CHANGE_USER}\", \"backup_roles\": [\"tenant_admin\"], \"live_roles\": [\"official\"]}]'::jsonb"
 check "access: the official's removed membership is in event_regain, nothing in event_lose" \
   "r -> 'access' -> 'event_regain' = '[{\"user_id\": \"${OFFICIAL_USER}\", \"event_id\": \"${EVENT_A1}\"}]'::jsonb
    AND r -> 'access' -> 'event_lose' = '[]'::jsonb"
 check "official_events: would_add is 1" "$(tbl official_events) ->> 'would_add' = '1'" official_events
-check "user_roles: would_remove is 1" "$(tbl user_roles) ->> 'would_remove' = '1'" user_roles
+check "user_roles: would_add is 2 (regain user, change user's backup role) and would_remove is 2 (new user, change user's live role)"   "$(tbl user_roles) ->> 'would_add' = '2' AND $(tbl user_roles) ->> 'would_remove' = '2'" user_roles
 check "claim_conflicts_returning is 0" "r -> 'claim_conflicts_returning' = '0'::jsonb"
 check "blocking: exactly events.harness_required" \
   "r -> 'blocking' = '[{\"table\": \"events\", \"columns\": \"harness_required\"}]'::jsonb"
@@ -168,7 +185,6 @@ check "files: the logo is referenced, missing live, present in the archive" \
    AND (r ->> 'archive_has_files')::boolean"
 
 echo "==> Without the archive's files (DIFF_STORAGE_DIR unset)..."
-cp "${OUT}/report.json" "${OUT}/report-with-files.json"
 cp "${OUT}/nofiles/report.json" "${OUT}/report.json"
 check "no archive files: archive_has_files is false" "NOT (r ->> 'archive_has_files')::boolean"
 check "no archive files: missing_from_archive is JSON null" \

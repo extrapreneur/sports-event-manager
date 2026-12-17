@@ -261,6 +261,30 @@ describe('readRestorePreview', () => {
     }
   )
 
+  it.each(['source', 'source_etag'])('needs a new preview when %s is empty', async (field) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport({ [field]: '' }))))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it('keeps null event_regain and event_lose and does not need a new preview', async () => {
+    const full = n68bReport()
+    const nulls = n68bReport({ access: { ...full.access, event_regain: null, event_lose: null } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(nulls)))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.access?.event_regain).toBeNull()
+    expect(result.report.access?.event_lose).toBeNull()
+    expect(needsNewPreview(result.report)).toBe(false)
+  })
+
   it('accepts null access, claim conflicts and archive check', async () => {
     const nulls = n68bReport({
       archive_has_files: false,

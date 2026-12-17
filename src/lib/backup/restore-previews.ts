@@ -13,7 +13,8 @@ import { logger } from '@/lib/logger'
 // CREDENTIAL. RESTORE_PREVIEW_READ_URL is that container's URL with a SAS
 // token carrying read + list on THAT container only. It cannot reach
 // db-snapshots, where the full dumps are. The reports themselves hold counts
-// and ids, never values (scripts/ops/diff-tenant.sh).
+// and ids, never values (scripts/ops/diff-tenant.sh). The one exception:
+// role_changes names the roles (e.g. tenant_admin).
 
 const OP = 'GET /admin/backups'
 
@@ -122,8 +123,8 @@ export type TableDiff = z.infer<typeof TableDiff>
  */
 export function needsNewPreview(report: RestorePreviewReport): boolean {
   return (
-    report.source === undefined ||
-    report.source_etag === undefined ||
+    !report.source ||
+    !report.source_etag ||
     report.access === undefined ||
     (report.access !== null &&
       (report.access.event_regain === undefined || report.access.event_lose === undefined)) ||

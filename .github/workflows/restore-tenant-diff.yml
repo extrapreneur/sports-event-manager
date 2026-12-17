@@ -95,7 +95,7 @@ jobs:
               --connection-string "$BLOB_CONN_STR" \
               --container-name db-snapshots \
               --name "$BLOB" --query exists --output tsv)
-            if [ "$EXISTS" != "true" ]; then
+            if [ "${EXISTS,,}" != "true" ]; then
               echo "::error::No restore has been made yet, so there is nothing to undo."
               exit 1
             fi
@@ -126,6 +126,7 @@ jobs:
             --container-name db-snapshots \
             --name "$BLOB" \
             --query properties.etag --output tsv | tr -d '"')
+          [ -n "$ETAG" ] || { echo "::error::Could not read the archive's ETag"; exit 1; }
           echo "blob=${BLOB}" >> "$GITHUB_OUTPUT"
           echo "etag=${ETAG}" >> "$GITHUB_OUTPUT"
           echo "label=${LABEL}" >> "$GITHUB_OUTPUT"
