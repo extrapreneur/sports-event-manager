@@ -166,6 +166,26 @@ npm run seed:perf               # PERF-01 volume data (see .env.perf.example)
 
 If you see `42501` locally, check that `db reset`'s output contains `Seeding data from supabase/seed.sql`. A new table in a migration must be added to that file too. The header comment there explains why the list is enumerated rather than a blanket `grant on all tables`. Check `has_table_privilege` first when you hit it.
 
+### Restore test harness (N68)
+
+Two local, migrated databases to try the tenant-restore scripts on: `restore_harness_backup`
+(a restored backup) and `restore_harness_live` (stands in for prod). Both live inside the
+local stack. Needs the stack running, plus `psql`, `pg_dump` and `pg_restore` on PATH.
+
+```bash
+npm run test:restore-harness                      # builds both, runs diff-tenant.sh, tears down
+
+eval "$(scripts/ops/test/restore-harness.sh setup [fixture.sql])"   # sets BACKUP_DB_URL, LIVE_DB_URL
+# ... run diff-tenant.sh / the N68c write script / the N68d workflow's script against them ...
+scripts/ops/test/restore-harness.sh teardown
+```
+
+- N68b, N68c and N68d use `setup` for the two URLs, change `$LIVE_DB_URL`, run the script
+  under test, then `teardown`.
+- `[fixture.sql]` runs on both databases first. Ids and timestamps in it must be fixed (see
+  `restore-harness-fixture.sql`), or the two databases will differ on purpose-less columns.
+- `setup` can be run again at any time: it tears down leftovers first.
+
 ### Local phone login
 
 Works out of the box since 2026-08-28 (`fix/local-dev-login`). It used to fail for three separate reasons, all fixed:
