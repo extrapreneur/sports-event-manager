@@ -393,11 +393,29 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
     echo "\\echo '    $T: inserted' :ROW_COUNT"
   done <"$WORK/plan"
 
-  # Steps 7-9 (orphans, integrity check, audit row) follow in later commits.
+  # 7. Orphans: apply each FK's ON DELETE action by hand (triggers are off),
+  #    looping until nothing changes; an orphan outside the tenant refuses.
+  #    The tenant's scope is live's (tenant-scope.sql), every table, keep-live
+  #    ones included: their rows cascade too (decision 2).
+  echo 'CREATE TEMP TABLE n68_scope (tbl text PRIMARY KEY, filter text NOT NULL) ON COMMIT DROP;'
+  echo 'CREATE TEMP TABLE n68_orphans (conname text, child text, action text, rows bigint) ON COMMIT DROP;'
+  while IFS='|' read -r T FILTER; do
+    N=$((N + 1))
+    PSQL_VARS+=(-v "scope_filter_$N=$FILTER")
+    echo "INSERT INTO pg_temp.n68_scope VALUES ('$T', :'scope_filter_$N');"
+  done <"$WORK/target_scope"
+  echo "\\i '$(to_native "$(cd "$(dirname "$0")" && pwd)/tenant-orphans.sql")'"
+  echo '\pset format unaligned'
+  echo '\pset tuples_only on'
+  echo "SELECT format('    %s via %s: %s %s', child, conname, action, sum(rows))
+        FROM pg_temp.n68_orphans GROUP BY child, conname, action ORDER BY child, conname;"
+  echo "SELECT '    no orphans' WHERE NOT EXISTS (SELECT 1 FROM pg_temp.n68_orphans);"
+
+  # Steps 8-9 (integrity check, audit row) follow in later commits.
   # Until then the transaction always rolls back: without the integrity
   # check, a commit could leave broken references.
   echo 'ROLLBACK;'
-  echo '\echo NOT IMPLEMENTED: orphans, integrity check and audit row. Rolled back, nothing was written.'
+  echo '\echo NOT IMPLEMENTED: integrity check and audit row. Rolled back, nothing was written.'
 } >"$SQL"
 
 echo "==> Restoring (one transaction)..."
