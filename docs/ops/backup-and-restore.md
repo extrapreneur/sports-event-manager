@@ -478,7 +478,98 @@ The same diff can be run by hand: `scripts/ops/diff-tenant.sh <restored-db-url>
 <live-db-url> <tenant-id> <out-dir>`, after restoring a slot locally with
 `restore-prod-db.sh`.
 
-Step 3 (actually writing a tenant back) is not built.
+### 6.1 Writing a tenant back (N68c)
+
+**Step 3 is the script `scripts/ops/restore-tenant.sh`.** It writes one tenant's
+rows from a backup into the target database, in one transaction. The workflow
+that runs it against prod (N68d) is not built yet. Until it is, nothing takes
+the pre-restore snapshot or re-runs the diff afterwards for you.
+
+```
+scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant-id> <preview.json> [--dry-run]
+```
+
+- `<backup-db>`: a **local** database holding the restored backup, the same
+  one the preview compared against. Only read.
+- `<target-db>`: the database to write into. Only `localhost` or the prod
+  project are accepted (an allowlist: dev, perf and any new environment are
+  refused).
+- `<tenant-id>`: the tenant's uuid, lowercase.
+- `<preview.json>`: the `report.json` from `diff-tenant.sh` for this tenant
+  and this backup.
+- `--dry-run`: runs the whole transaction, every check included, then rolls
+  back. It takes the same locks, so other tenants' writes wait a few seconds.
+
+Optional environment, for the audit row: `RESTORE_SOURCE` (the archive's blob
+name) and `RESTORE_RUN_ID` (the GitHub run id). N68d sets both.
+
+**What it does, in order:**
+
+1. Checks the arguments and the preview. Nothing is written yet.
+2. Reads the tenant's rows out of the backup into private temp files.
+3. Opens one transaction and locks every restore table. Reads go on; other
+   tenants' writes wait until the commit.
+4. Recomputes the fingerprints of the tenant's live rows. Any difference from
+   the preview → "Refused: live changed since the preview", rolled back.
+5. Deletes the tenant's rows in every `restore` table, then copies the
+   backup's rows in. Restore tables the backup does not have are only emptied.
+   `keep-live` tables and the `tenants` row are never written.
+6. Handles rows left without their parent, by each foreign key's `ON DELETE`
+   rule: delete, or set the key to null. This includes keep-live rows (an
+   `sms_queue` row of an announcement the backup does not have is deleted)
+   and links to users deleted since the backup (`officials.user_id` becomes
+   null).
+7. Checks every foreign key over the whole child table, all tenants.
+8. Writes the audit row, then commits (or rolls back with `--dry-run`).
+
+**It refuses, and writes nothing, when:**
+
+- the target is not localhost or prod, the backup is not local, or both are
+  the same database;
+- the preview is for another tenant, is not valid JSON, or predates N68b/N68c
+  (no fingerprints) → "Run a new preview.";
+- the tenant is not in live (a restore never creates the `tenants` row);
+- live has a required column the backup cannot fill (the preview's
+  `blocking` list);
+- a tenant table in live is not classified in
+  `supabase/tenant-restore-tables.txt`, or a restore table was created after
+  the preview;
+- live changed since the preview (step 4);
+- a row of **another** tenant would lose its parent (step 6). A cascade would
+  change that tenant silently;
+- a foreign key is broken anywhere in the checked tables (step 7), even one
+  the restore did not cause.
+
+**Exit codes:**
+
+| Code | Meaning                                         |
+| ---- | ----------------------------------------------- |
+| 0    | Committed, or a dry run that passed every check |
+| 1    | Refused, nothing written                        |
+| 2    | Usage: wrong arguments                          |
+| 3    | Unexpected error, rolled back                   |
+
+**If the connection drops during `COMMIT`, the result is unknown.** Running
+the same command again is safe: if the first run committed, live no longer
+matches the preview and the rerun refuses on the fingerprint. To see whether
+it committed, look for its audit row (below).
+
+**Output is counts only:** rows deleted and inserted per table, rows deleted
+or nulled per foreign key. Errors name tables and constraints, never values.
+The script sets psql to terse errors, because a failed `COPY` or constraint
+would otherwise print the whole row (names, phone numbers). Still treat
+stderr as private, as with the preview (§6, _When a run fails_).
+
+**The audit row:** a committed restore writes one row to `audit_events` with
+action `tenant_restored`, `actor_role` `system_admin`, the tenant as
+`tenant_id` and `target_id`. Its `detail` holds `source`,
+`preview_generated_at` and `run_id` (null when the environment variable is not set).
+
+```sql
+SELECT created_at, detail FROM audit_events
+WHERE action = 'tenant_restored' AND tenant_id = '<tenant-id>'
+ORDER BY created_at DESC LIMIT 5;
+```
 
 ## 7. Known gaps
 
