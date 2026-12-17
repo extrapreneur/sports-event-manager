@@ -313,6 +313,93 @@ done <"$WORK/target_tables"
 
 echo "    restore tables: $(grep -c '|copy|' "$WORK/plan" || true) from the backup, $(grep -c '|empty|' "$WORK/plan" || true) to empty (not in the backup)"
 
-# Steps 4-10 (the transaction) follow in later commits.
-echo "NOT IMPLEMENTED: the write itself. Nothing was written." >&2
+# ------------------------------------------------------------------------------
+# The transaction, generated as one psql script ($WORK/restore.sql).
+#
+# Values that are SQL text (filters, key lists, fingerprints) reach psql as -v
+# variables, never pasted into the script: no quoting to get wrong. Table
+# names, column lists and file paths are pasted, because \copy does not
+# interpolate variables; they come from the catalog and mktemp, not from input.
+#
+# Explicit BEGIN with ON_ERROR_STOP: any error ends psql, and the server rolls
+# the open transaction back when the connection closes. The script ends with
+# COMMIT, or ROLLBACK for --dry-run.
+# ------------------------------------------------------------------------------
+
+to_native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
+FINGERPRINT_SQL="$(to_native "$(cd "$(dirname "$0")" && pwd)/tenant-fingerprint.sql")"
+SQL="$WORK/restore.sql"
+PSQL_VARS=()
+
+live_filter() { awk -F'|' -v t="$1" '$1 == t { sub(/^[^|]*\|/, ""); print; exit }' "$WORK/target_scope"; }
+is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
+
+{
+  echo '\set ON_ERROR_STOP 1'
+  # terse: a failed COPY or constraint prints the failing row in DETAIL and
+  # CONTEXT (names, phone numbers). terse prints only the error line.
+  echo '\set VERBOSITY terse'
+  echo 'BEGIN;'
+  # 1. Timeouts, and triggers off (decided 2026-11-25): firing them would block
+  #    rows or change the result away from the backup. This disables FK
+  #    enforcement too; the integrity check (step 8) replaces it.
+  echo "SET LOCAL lock_timeout = '10s';"
+  echo "SET LOCAL statement_timeout = '5min';"
+  echo 'SET LOCAL session_replication_role = replica;'
+
+  # 2. Lock every restore table. SHARE ROW EXCLUSIVE: reads go on, other
+  #    tenants' writes wait until the commit (seconds), they do not fail.
+  printf 'LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE;\n' \
+    "$(cut -d'|' -f1 "$WORK/plan" | sed 's/.*/public."&"/' | paste -sd, - | sed 's/,/, /g')"
+
+  # 3. Live unchanged since the preview: the same fingerprint query, under the
+  #    locks, so nothing can change between this check and the write.
+  echo '\set fingerprint_gset 1'
+  N=0
+  while IFS='|' read -r T ACTION FILTER PK COLS; do
+    N=$((N + 1))
+    EXPECTED="$(grep "^${T}|" "$WORK/preview_fingerprints" | head -n1 | cut -d'|' -f2)"
+    PSQL_VARS+=(-v "fp_filter_$N=$FILTER" -v "fp_order_$N=$PK" -v "fp_expected_$N=$EXPECTED")
+    echo "\\set table $T"
+    echo "\\set filter :fp_filter_$N"
+    echo "\\set order_by :fp_order_$N"
+    echo "\\i '$FINGERPRINT_SQL'"
+    echo "SELECT :'fingerprint_md5' = :'fp_expected_$N' AS fp_ok \\gset"
+    echo '\if :fp_ok'
+    echo '\else'
+    echo "DO \$\$ BEGIN RAISE EXCEPTION 'Live changed since the preview ($T). Run a new preview.'; END \$\$;"
+    echo '\endif'
+  done <"$WORK/plan"
+  echo '\echo ==> Live is unchanged since the preview.'
+
+  # 4 + 5. Delete the tenant's live rows, live's own filter. One-hop tables
+  #    first: their filter reads the parent, which must still be there.
+  #    Restore tables the backup lacks are only deleted (decision 5).
+  for PASS in one_hop tenant_id; do
+    while IFS='|' read -r T _; do
+      if is_tenant_id_table "$T"; then [[ "$PASS" == "tenant_id" ]] || continue; else [[ "$PASS" == "one_hop" ]] || continue; fi
+      N=$((N + 1))
+      PSQL_VARS+=(-v "del_filter_$N=$(live_filter "$T")")
+      echo "DELETE FROM public.\"$T\" WHERE :del_filter_$N;"
+      echo "\\echo '    $T: deleted' :ROW_COUNT"
+    done <"$WORK/plan"
+  done
+
+  # 6. The backup's rows in, with the shared column list. Columns live has and
+  #    the backup lacks get their default (blocking ones were refused above).
+  while IFS='|' read -r T ACTION _ _ COLS; do
+    [[ "$ACTION" == "copy" ]] || continue
+    echo "\\copy public.\"$T\" ($COLS) FROM '$WORK/rows_$T.csv' WITH CSV"
+    echo "\\echo '    $T: inserted' :ROW_COUNT"
+  done <"$WORK/plan"
+
+  # Steps 7-9 (orphans, integrity check, audit row) follow in later commits.
+  # Until then the transaction always rolls back: without the integrity
+  # check, a commit could leave broken references.
+  echo 'ROLLBACK;'
+  echo '\echo NOT IMPLEMENTED: orphans, integrity check and audit row. Rolled back, nothing was written.'
+} >"$SQL"
+
+echo "==> Restoring (one transaction)..."
+psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" | tr -d '\r'
 exit 3
