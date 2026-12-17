@@ -18,8 +18,9 @@ detail where they conflict.
    reviewer. The new prod write credential exists only as a secret of that environment
    (B56). Logs as silent as the preview's; stderr to private storage (the repo is public).
 2. **Inputs:** source + `tenant_id` + the tenant name typed as confirmation, checked by the
-   workflow. The source accepts any dump in `db-snapshots`, not only `weekly-slot-0..3`:
-   undo = the same restore with the pre-restore snapshot as its source.
+   workflow. The source is a dropdown of five fixed slots: the four weekly slots `0`-`3`
+   and one restore slot `pre-restore` (decision 13). Undo = the same restore with
+   `pre-restore` as its source. No free-text source (Eddo, 2026-12-17).
 3. **Flow:** Backups → Restore previews → a tenant's preview → new "Restore this tenant"
    section at the bottom of the preview page (source/tenant id to enter, which slot the preview is for, who
    regains/loses access, claim conflicts that come back, warnings repeated) → link to the
@@ -69,12 +70,26 @@ detail where they conflict.
     repo-level `PROD_DB_URL` stays as it is (risk 5). A dedicated restore role was not chosen: whether Supabase's `postgres` can grant
     `SET ON PARAMETER session_replication_role` to another role is unknown, and testing it
     would block N68c/N68d. It can be revisited later.
-13. **Pre-restore snapshot retention (Eddo, 2026-12-16): 28 days, deleted by an Azure
-    lifecycle rule** on the `pre-restore_` prefix in `db-snapshots`. The same as the
-    weekly slots (~28 days of every tenant's data), so no new retention class. The undo
-    window is 28 days. The snapshot is its own file next to `weekly-slot-0..3` and never
-    replaces a slot. Retention of the manual `snapshot-prod-db.sh` dumps is not covered
-    here and was not found documented.
+13. **One restore slot (Eddo, 2026-12-17; replaces the 2026-12-16 timestamped
+    `pre-restore_<ts>` files).** The pre-restore snapshot is one fixed file,
+    `pre-restore.tar.gz` in `db-snapshots`, next to `weekly-slot-0..3`. It never replaces
+    a weekly slot.
+    - **It holds the state before the last successful restore.** The workflow uploads the
+      snapshot as `pre-restore-pending.tar.gz` and copies it over `pre-restore.tar.gz`
+      only after the write has committed. A `dry_run`, a refused run, or a write that
+      fails and rolls back never touches the restore slot, so the previous restore's undo
+      point survives.
+    - **Only the latest restore can be undone.** Each successful restore overwrites the
+      slot. An undo is itself a restore, so it overwrites the slot too: undoing again
+      redoes.
+    - **Empty until the first restore.** Picking `pre-restore` when the file does not
+      exist stops with a plain message.
+    - **Retention: 28 days, deleted by an Azure lifecycle rule** on the `pre-restore`
+      prefix (covers the slot and a leftover pending file). The same as the weekly slots
+      (~28 days of every tenant's data), so no new retention class. The undo window is
+      28 days or until the next successful restore, whichever comes first.
+    - Retention of the manual `snapshot-prod-db.sh` dumps is not covered here and was not
+      found documented.
 14. **What the restore removes from people (Eddo, 2026-12-16): (b) only, as a separate
     card, not part of N68.** The workflow saves the two lists of §6 (people to re-invite;
     shifts lost by people who stay) as a private file just before the write, deleted
@@ -122,13 +137,15 @@ the fingerprint the preview stores.
 - **Local test:** `db reset`; insert a row with `action = 'tenant_restored'`.
 - **Depends on:** nothing. Must be in prod before the first real restore.
 
-### N68b — preview accepts any source and reports what the write needs
+### N68b — preview accepts the restore slot and reports what the write needs
 
-- **`.github/workflows/restore-tenant-diff.yml`:** replace the `slot` choice (`:37`) with a
-  `source` string, checked against the same regex as `restore-prod-db.sh:131` and for
-  existence in `db-snapshots`. Write `source=` metadata; keep `slot`/`isoweek` for weekly
-  sources. Keep `restored-storage-*` until after the diff (today deleted at `:124`); the
-  file check needs it.
+- **`.github/workflows/restore-tenant-diff.yml`:** keep the `slot` dropdown (`:37`) and add
+  one choice, `pre-restore` (decision 13). `0`-`3` map to `weekly-slot-<n>.tar.gz` as
+  today; `pre-restore` maps to `pre-restore.tar.gz`. If that file does not exist yet, stop
+  with "No restore has been made yet, so there is nothing to undo." Write `source=`
+  metadata (the blob name); keep `slot`/`isoweek` for weekly sources. Keep
+  `restored-storage-*` until after the diff (today deleted at `:122`); the file check
+  needs it.
 - **`scripts/ops/diff-tenant.sh`, new report fields:**
   - `live_fingerprint` per restore table: md5 over the live rows ordered by primary key,
     all live columns. The query lives in a new shared `scripts/ops/tenant-fingerprint.sql`
@@ -150,7 +167,8 @@ the fingerprint the preview stores.
   `scripts/ops/test/restore-harness.test.sh` (`:64-75`). Prod is not affected (Linux).
 - **`src/lib/backup/restore-previews.ts`:** new fields optional, so stored reports still
   parse. An old-format report means "run a new preview".
-- **Runbook:** how a preview is started changes (free-text source); update §6 in the same PR.
+- **Runbook:** the dropdown has one more choice (`pre-restore`, for an undo); update §6 in
+  the same PR.
 - **DB change:** none.
 - **Local test:** the test harness (`scripts/ops/test/restore-harness.sh`); vitest fixtures
   for old and new report formats.
@@ -193,20 +211,30 @@ the fingerprint the preview stores.
 
 - **File:** `.github/workflows/restore-tenant.yml`, environment `tenant-restore`, same
   `concurrency` group as the preview (a preview and a restore never run together).
-- **Inputs:** `source`, `tenant_id`, `tenant_name`, `dry_run`. Read from the event file and
-  masked, as the preview does.
+- **Inputs:** `source` (the same dropdown as the preview: `0`-`3`, `pre-restore`),
+  `tenant_id`, `tenant_name`, `dry_run`. Read from the event file and masked, as the
+  preview does.
 - **Steps:**
   1. Read the stored preview: source and tenant match the inputs (no age limit, decision 15).
   2. Check the typed name against prod (read-only).
-  3. Restore the source into the local stack (`restore-prod-db.sh`).
-  4. Pre-restore snapshot: dump prod (roles/schema/data, same three files as a weekly
-     slot), upload as `pre-restore_<ts>.tar.gz` with tenant/source/run metadata, check its
-     size. `snapshot-prod-db.sh` cannot run in Actions (risk 3): either extract the three
-     `supabase db dump` calls into a shared `scripts/ops/dump-prod-db.sh` or repeat them.
+  3. Download the source and restore it into the local stack (`restore-prod-db.sh`). From
+     here on the run uses its own copy, so step 6 may overwrite `pre-restore.tar.gz` even
+     when it is the source (an undo).
+  4. Pre-restore snapshot, **skipped with `dry_run`**: dump prod (roles/schema/data, same
+     three files as a weekly slot), upload as `pre-restore-pending.tar.gz` with
+     tenant/source/run metadata, check its size. `snapshot-prod-db.sh` cannot run in
+     Actions (risk 3): either extract the three `supabase db dump` calls into a shared
+     `scripts/ops/dump-prod-db.sh` or repeat them.
   5. `restore-tenant.sh`. With `dry_run`, the transaction ends in `ROLLBACK`.
-  6. Re-run the diff; fail if any restore table still differs (the card's DONE WHEN).
-  7. Replace `preview-<tenant>.json` with that post-restore diff.
-  8. On failure, stderr to the private `restore-errors` container (B54 pattern).
+  6. Only if step 5 committed: copy `pre-restore-pending.tar.gz` over `pre-restore.tar.gz`
+     (metadata included), then delete the pending file (decision 13). This runs before
+     step 7 on purpose: once the write has committed, the undo point must be saved even if
+     the check after it fails.
+  7. Re-run the diff; fail if any restore table still differs (the card's DONE WHEN).
+  8. Replace `preview-<tenant>.json` with that post-restore diff.
+  9. On failure, stderr to the private `restore-errors` container (B54 pattern). If the
+     write did not commit, delete `pre-restore-pending.tar.gz`; `pre-restore.tar.gz` stays
+     as it was.
 - **Also:** rewrite `docs/ops/backup-and-restore.md` §6; drop the "not built" text in the
   preview workflow header.
 - **DB change:** none.
@@ -232,7 +260,7 @@ the fingerprint the preview stores.
 ### N68f — UI
 
 - **`src/app/(system)/admin/backups/preview/[tenantId]/page.tsx`:** new "Restore this
-  tenant" section: source and tenant id to copy; the slot it is for, stated plainly: "This
+  tenant" section: the slot to pick and the tenant id to copy; the slot it is for, stated plainly: "This
   preview is for slot 1 (week X). To restore another slot, run a new preview." (old format →
   only "Run a new preview"); "Restore this tenant" is a link to the workflow in GitHub,
   not a button that starts it (decision 1); who regains / loses access with names from live (fallback "deleted
@@ -240,8 +268,9 @@ the fingerprint the preview stores.
   drift, tables that **will be emptied**).
 - **`src/app/(system)/admin/backups/(list)/page.tsx:127-140`:** the "Restoring a tenant"
   box becomes a one-line pointer to the previews.
-- **Sources:** list pre-restore snapshots ("Before the restore of &lt;tenant&gt;,
-  &lt;time&gt;"); `src/lib/backup/weekly-slots.ts` lists only `weekly-slot-*` today.
+- **Sources:** list the restore slot next to the weekly slots ("Before the restore of
+  &lt;tenant&gt;, &lt;time&gt;", from its metadata; "Empty: no restore yet" when missing);
+  `src/lib/backup/weekly-slots.ts` lists only `weekly-slot-*` today.
 - **Translations:** en and sv.
 - **Tests:** existing `page.test.tsx`, restore-previews tests.
 - **Depends on:** N68b, N68d.
@@ -254,8 +283,8 @@ the fingerprint the preview stores.
 - [ ] Environment secrets: write DB URL (direct connection or session-mode pooler, not
       transaction mode); copy of `PROD_BLOB_CONNECTION_STRING`; `PROD_SUPABASE_URL` and the
       service-role key (file uploads).
-- [ ] Azure lifecycle rule on the `pre-restore_` prefix: delete after 28 days (decision 13).
-- [ ] Check that the app's `db-snapshots` SAS can list `pre-restore_*` blobs.
+- [ ] Azure lifecycle rule on the `pre-restore` prefix: delete after 28 days (decision 13).
+- [ ] Check that the app's `db-snapshots` SAS can read `pre-restore.tar.gz`'s metadata.
 - [ ] N68a pushed to prod before the first restore.
 - [ ] A new-format preview on Viadal, then the first restore as `dry_run`.
 
@@ -317,7 +346,8 @@ the fingerprint the preview stores.
 **Before N68d:**
 
 6. ~~Pre-restore snapshot retention.~~ Decided 2026-12-16: 28 days via an Azure lifecycle
-   rule (decision 13, §1).
+   rule (decision 13, §1). 2026-12-17: one fixed restore slot instead of timestamped
+   files, overwritten only by a successful restore (decision 13).
 
 7. ~~What the restore removes from people (§6)?~~ Decided 2026-12-16: (b) only, a private
    file deleted after 28 days, as a separate card outside N68 (decision 14, §1).
