@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { listRestorePreviews, parsePreviewList, readRestorePreview } from './restore-previews'
+import {
+  listRestorePreviews,
+  needsNewPreview,
+  parsePreviewList,
+  readRestorePreview,
+} from './restore-previews'
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }))
 
@@ -43,6 +48,38 @@ function report(overrides: Record<string, unknown> = {}) {
       },
     ],
     missing_users: [],
+    ...overrides,
+  }
+}
+
+const FINGERPRINT = '0123456789abcdef0123456789abcdef'
+const USER_REGAIN = '11111111-1111-4111-8111-111111111111'
+const USER_LOSE = '22222222-2222-4222-8222-222222222222'
+const USER_ROLE = '33333333-3333-4333-8333-333333333333'
+const EVENT_ID = '44444444-4444-4444-8444-444444444444'
+
+/** A report as diff-tenant.sh writes it since N68b. */
+function n68bReport(overrides: Record<string, unknown> = {}) {
+  const base = report()
+  return {
+    ...base,
+    slot: 'pre-restore (captured 2026-12-17T10:00:00Z)',
+    source: 'pre-restore.tar.gz',
+    source_etag: '0x8DE1A2B3C4D5E6F',
+    archive_has_files: true,
+    tables: [{ ...base.tables[0], live_fingerprint: FINGERPRINT }],
+    access: {
+      regain: [USER_REGAIN],
+      lose: [USER_LOSE],
+      role_changes: [
+        { user_id: USER_ROLE, backup_roles: ['tenant_admin'], live_roles: ['official'] },
+      ],
+      event_regain: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
+      event_lose: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+    },
+    claim_conflicts_returning: 2,
+    blocking: [{ table: 'events', columns: 'needed_a needed_b' }],
+    files: [{ bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 }],
     ...overrides,
   }
 }
@@ -150,6 +187,121 @@ describe('readRestorePreview', () => {
       ['auth_events', true],
       ['events', false],
     ])
+  })
+
+  it('parses a report written before N68b, and says it needs a new preview', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(report())))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.source).toBeUndefined()
+    expect(result.report.access).toBeUndefined()
+    expect(result.report.tables[0].live_fingerprint).toBeUndefined()
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it('parses the N68b fields: source, fingerprints, access, claim conflicts, blocking, files', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport())))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    const r = result.report
+    expect(r.source).toBe('pre-restore.tar.gz')
+    expect(r.archive_has_files).toBe(true)
+    expect(r.tables[0].live_fingerprint).toBe(FINGERPRINT)
+    expect(r.access).toEqual({
+      regain: [USER_REGAIN],
+      lose: [USER_LOSE],
+      role_changes: [
+        { user_id: USER_ROLE, backup_roles: ['tenant_admin'], live_roles: ['official'] },
+      ],
+      event_regain: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
+      event_lose: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+    })
+    expect(r.source_etag).toBe('0x8DE1A2B3C4D5E6F')
+    expect(r.claim_conflicts_returning).toBe(2)
+    expect(r.blocking).toEqual([{ table: 'events', columns: ['needed_a', 'needed_b'] }])
+    expect(r.files).toEqual([
+      { bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 },
+    ])
+    expect(needsNewPreview(r)).toBe(false)
+  })
+
+  it.each(['source', 'access', 'claim_conflicts_returning', 'blocking', 'files', 'source_etag'])(
+    'needs a new preview when %s is missing',
+    async (field) => {
+      const { [field]: _removed, ...without } = n68bReport() as Record<string, unknown>
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(without)))
+
+      const result = await readRestorePreview(TENANT)
+
+      expect(result.status).toBe('ok')
+      if (result.status !== 'ok') return
+      expect(needsNewPreview(result.report)).toBe(true)
+    }
+  )
+
+  it.each(['event_regain', 'event_lose'])(
+    'needs a new preview when access.%s is missing',
+    async (field) => {
+      const full = n68bReport()
+      const fullAccess: Record<string, unknown> = full.access
+      const { [field]: _removed, ...access } = fullAccess
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...full, access })))
+
+      const result = await readRestorePreview(TENANT)
+
+      expect(result.status).toBe('ok')
+      if (result.status !== 'ok') return
+      expect(needsNewPreview(result.report)).toBe(true)
+    }
+  )
+
+  it.each(['source', 'source_etag'])('needs a new preview when %s is empty', async (field) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport({ [field]: '' }))))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it('keeps null event_regain and event_lose and does not need a new preview', async () => {
+    const full = n68bReport()
+    const nulls = n68bReport({ access: { ...full.access, event_regain: null, event_lose: null } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(nulls)))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.access?.event_regain).toBeNull()
+    expect(result.report.access?.event_lose).toBeNull()
+    expect(needsNewPreview(result.report)).toBe(false)
+  })
+
+  it('accepts null access, claim conflicts and archive check', async () => {
+    const nulls = n68bReport({
+      archive_has_files: false,
+      access: null,
+      claim_conflicts_returning: null,
+      files: [{ bucket: 'logos', referenced: 1, missing_live: 0, missing_from_archive: null }],
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(nulls)))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.access).toBeNull()
+    expect(result.report.claim_conflicts_returning).toBeNull()
+    expect(result.report.files?.[0].missing_from_archive).toBeNull()
+    expect(needsNewPreview(result.report)).toBe(false)
   })
 
   it('never builds a URL from something that is not a uuid', async () => {

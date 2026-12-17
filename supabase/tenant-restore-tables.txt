@@ -46,7 +46,7 @@ task_item_events               keep-live   # write-once audit trail of task item
 task_item_ticks                restore
 task_items                     restore
 tasks                          restore
-tenants                        restore
+tenants                        keep-live   # system-admin settings (tier, name, slug, SMS); color_palette cosmetic (N68 decision 10)
 user_roles                     restore
 workstation_operating_windows  restore
 workstation_todos              restore
