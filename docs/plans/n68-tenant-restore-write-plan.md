@@ -303,12 +303,20 @@ every foreign key, column defaults and identity/generated columns, and the
   - an announcement created after the backup → its `sms_queue` rows are gone (decision 2);
   - a user deleted after the backup → `officials.user_id` null, `user_roles` row gone
     (decision 8);
-  - a stage deleted after the backup → `event_distances.stage_id` null, `tenant_id` kept;
+  - a backup distance pointing at a stage that does not exist (inserted with triggers
+    off) → `event_distances.stage_id` null, `tenant_id` kept. Corrected in the build: the
+    first wording, "a stage deleted after the backup", cannot happen, since the stage is
+    restored with its distances;
   - a restore table missing from the backup → the tenant's rows emptied (decision 5);
   - a live row changed after the preview → refused, nothing written;
   - an orphan injected in tenant B → refused, nothing written;
   - `--dry-run` → nothing written;
   - a target that is neither localhost nor the prod ref → refused.
+  - Added in the build: a lock the restore cannot get → exit 3, nothing written; the
+    connection dropped while the restore waits on a lock → exit 3 and the "connection
+    lost" message (a drop exactly at the `COMMIT` cannot be timed in a test); a rerun
+    with the same preview after a commit → refused; the audit row's fields.
+  - In `scripts/ops/test/restore-tenant.test.sh`, run with `npm run test:restore-tenant`.
 - **Depends on:** N68b. Branch `feat/N68c-write-script` from N68b's branch until N68b
   merges, then rebase on main.
 
