@@ -265,10 +265,13 @@ every foreign key, column defaults and identity/generated columns, and the
   its DETAIL and CONTEXT lines (names, phones). `VERBOSITY terse` drops those lines.
   N68d still sends stderr to the private `restore-errors` container, as the preview does.
 
-- **Unknown, settle first in the harness:** running the shared `tenant-fingerprint.sql`
-  inside the `psql -1` run and capturing its value (`\i` then `\gset`). **Educated
-  guess:** it works. Fallback: the query as a `pg_temp` function, created per session (no
-  migration), used by the preview too so both still compute it identically.
+- **Settled 2026-12-17 (local psql 17):** `\i` then `\gset` does NOT work: psql runs the
+  query when the included file ends, so the `\gset` after it captures nothing. Instead
+  `tenant-fingerprint.sql` ends its own query: with `\gset fingerprint_` when the caller
+  set `fingerprint_gset`, else with `\g` (prints, as the preview needs). Tested: the
+  captured md5 matches one computed independently and changes when a row changes; a
+  mismatch raised inside the `psql -1` run rolls the whole transaction back (exit 3);
+  the preview's `-f` call prints the same md5 as before. No `pg_temp` fallback needed.
 
 - **Checked, no work needed:** no serial, identity or generated columns in `public`;
   every public table has a primary key; `audit_events` accepts `target_type 'tenant'`.
