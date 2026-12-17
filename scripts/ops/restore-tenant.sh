@@ -411,11 +411,17 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
         FROM pg_temp.n68_orphans GROUP BY child, conname, action ORDER BY child, conname;"
   echo "SELECT '    no orphans' WHERE NOT EXISTS (SELECT 1 FROM pg_temp.n68_orphans);"
 
-  # Steps 8-9 (integrity check, audit row) follow in later commits.
-  # Until then the transaction always rolls back: without the integrity
-  # check, a commit could leave broken references.
+  # 8. Integrity check: every FK, whole child tables. FK enforcement was off
+  #    (replica); this is the check Postgres skipped. Refuses, naming each
+  #    broken constraint with a count.
+  echo "\\i '$(to_native "$(cd "$(dirname "$0")" && pwd)/tenant-fk-check.sql")'"
+  echo '\echo ==> Integrity check passed.'
+
+  # Step 9 (audit row) and the commit follow in later commits. Until then
+  # the transaction always rolls back: a restore must not commit without
+  # its audit row.
   echo 'ROLLBACK;'
-  echo '\echo NOT IMPLEMENTED: integrity check and audit row. Rolled back, nothing was written.'
+  echo '\echo NOT IMPLEMENTED: audit row and commit. Rolled back, nothing was written.'
 } >"$SQL"
 
 echo "==> Restoring (one transaction)..."
