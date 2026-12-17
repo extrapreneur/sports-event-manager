@@ -143,6 +143,11 @@ the fingerprint the preview stores.
   - `files`: per bucket, referenced / missing live / missing from the archive. Live is
     checked read-only via `storage.objects`; no new secret.
   - `source` (blob name) next to the existing `slot` label.
+- **`scripts/ops/diff-tenant.sh`, Windows fixes** (decided 2026-12-17: here, not a
+  separate PR, since this step rewrites the file anyway): the `\copy` temp paths from
+  `mktemp` (`:69`, `:147`) must be paths Windows psql can read, and psql output must have
+  `\r` stripped (CRLF). Then remove the TMPDIR and psql-shim workarounds from
+  `scripts/ops/test/restore-harness.test.sh` (`:64-75`). Prod is not affected (Linux).
 - **`src/lib/backup/restore-previews.ts`:** new fields optional, so stored reports still
   parse. An old-format report means "run a new preview".
 - **Runbook:** how a preview is started changes (free-text source); update §6 in the same PR.
