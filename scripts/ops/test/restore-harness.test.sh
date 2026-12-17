@@ -19,10 +19,16 @@ REPO="$(cd "${DIR}/../../.." && pwd)"
 HARNESS="${DIR}/restore-harness.sh"
 
 FAILED=0
+SETUP_OK=0
 OUT="$(mktemp -d)"
 cleanup() {
   local rc=$?
-  "${HARNESS}" teardown >/dev/null 2>&1 || echo "WARNING: teardown failed; run ${HARNESS} teardown" >&2
+  if [[ ${SETUP_OK} -eq 1 ]]; then
+    "${HARNESS}" teardown >/dev/null 2>&1 || echo "WARNING: teardown failed; run ${HARNESS} teardown" >&2
+  else
+    # Setup failed: clean any half-built DBs if possible, no warning.
+    "${HARNESS}" teardown >/dev/null 2>&1 || true
+  fi
   rm -rf "${OUT}"
   if [[ ${rc} -ne 0 && ${FAILED} -eq 0 ]]; then echo "RESULT: FAIL (script error, exit ${rc})"; fi
 }
@@ -31,9 +37,11 @@ trap cleanup EXIT
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILED=1; }
 
-eval "$("${HARNESS}" setup "${DIR}/restore-harness-fixture.sql")"
+# Plain assignment keeps setup's exit status under set -e (eval "$(...)" would hide it).
+SETUP_ENV="$("${HARNESS}" setup "${DIR}/restore-harness-fixture.sql")"
+eval "${SETUP_ENV}"
+SETUP_OK=1
 
-sql_backup() { psql "${BACKUP_DB_URL}" -X -At -v ON_ERROR_STOP=1 "$@"; }
 sql_live() { psql "${LIVE_DB_URL}" -X -At -v ON_ERROR_STOP=1 "$@"; }
 
 # The report is checked with Postgres, not jq (diff-tenant.sh avoids jq too).

@@ -50,6 +50,8 @@
 # ==============================================================================
 
 set -euo pipefail
+# Dumps may hold prod-rehearsal data; keep them private like the sibling scripts' mktemp -d dirs.
+umask 077
 
 if [[ -n "${MSYSTEM:-}" ]]; then
   export MSYS2_ARG_CONV_EXCL="*"
