@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { listRestorePreviews, parsePreviewList, readRestorePreview } from './restore-previews'
+import {
+  listRestorePreviews,
+  needsNewPreview,
+  parsePreviewList,
+  readRestorePreview,
+} from './restore-previews'
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }))
 
@@ -43,6 +48,34 @@ function report(overrides: Record<string, unknown> = {}) {
       },
     ],
     missing_users: [],
+    ...overrides,
+  }
+}
+
+const FINGERPRINT = '0123456789abcdef0123456789abcdef'
+const USER_REGAIN = '11111111-1111-4111-8111-111111111111'
+const USER_LOSE = '22222222-2222-4222-8222-222222222222'
+const USER_ROLE = '33333333-3333-4333-8333-333333333333'
+
+/** A report as diff-tenant.sh writes it since N68b. */
+function n68bReport(overrides: Record<string, unknown> = {}) {
+  const base = report()
+  return {
+    ...base,
+    slot: 'pre-restore (captured 2026-12-17T10:00:00Z)',
+    source: 'pre-restore.tar.gz',
+    archive_has_files: true,
+    tables: [{ ...base.tables[0], live_fingerprint: FINGERPRINT }],
+    access: {
+      regain: [USER_REGAIN],
+      lose: [USER_LOSE],
+      role_changes: [
+        { user_id: USER_ROLE, backup_roles: ['tenant_admin'], live_roles: ['official'] },
+      ],
+    },
+    claim_conflicts_returning: 2,
+    blocking: [{ table: 'events', columns: 'needed_a needed_b' }],
+    files: [{ bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 }],
     ...overrides,
   }
 }
@@ -150,6 +183,64 @@ describe('readRestorePreview', () => {
       ['auth_events', true],
       ['events', false],
     ])
+  })
+
+  it('parses a report written before N68b, and says it needs a new preview', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(report())))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.source).toBeUndefined()
+    expect(result.report.access).toBeUndefined()
+    expect(result.report.tables[0].live_fingerprint).toBeUndefined()
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it('parses the N68b fields: source, fingerprints, access, claim conflicts, blocking, files', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport())))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    const r = result.report
+    expect(r.source).toBe('pre-restore.tar.gz')
+    expect(r.archive_has_files).toBe(true)
+    expect(r.tables[0].live_fingerprint).toBe(FINGERPRINT)
+    expect(r.access).toEqual({
+      regain: [USER_REGAIN],
+      lose: [USER_LOSE],
+      role_changes: [
+        { user_id: USER_ROLE, backup_roles: ['tenant_admin'], live_roles: ['official'] },
+      ],
+    })
+    expect(r.claim_conflicts_returning).toBe(2)
+    expect(r.blocking).toEqual([{ table: 'events', columns: ['needed_a', 'needed_b'] }])
+    expect(r.files).toEqual([
+      { bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 },
+    ])
+    expect(needsNewPreview(r)).toBe(false)
+  })
+
+  it('accepts null access, claim conflicts and archive check', async () => {
+    const nulls = n68bReport({
+      archive_has_files: false,
+      access: null,
+      claim_conflicts_returning: null,
+      files: [{ bucket: 'logos', referenced: 1, missing_live: 0, missing_from_archive: null }],
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(nulls)))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.access).toBeNull()
+    expect(result.report.claim_conflicts_returning).toBeNull()
+    expect(result.report.files?.[0].missing_from_archive).toBeNull()
+    expect(needsNewPreview(result.report)).toBe(false)
   })
 
   it('never builds a URL from something that is not a uuid', async () => {

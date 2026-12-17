@@ -67,23 +67,31 @@ sql_live -c "INSERT INTO public.events (tenant_id, name, event_type) VALUES ('${
 # 3. A keep-live table, tenant A: touch the row.
 sql_live -c "UPDATE public.sms_usage SET status = 'failed' WHERE tenant_id = '${TENANT_A}'"
 
-echo "==> Running diff-tenant.sh (unchanged)..."
-# Windows only. diff-tenant.sh was written for Linux/macOS and two things in
-# Windows psql break it: it cannot read the /tmp paths \copy uses (a Windows-
-# style TMPDIR makes mktemp hand out paths it can read), and it ends every
-# output line with CRLF when piped (a wrapper first on PATH strips the CR).
-if [[ -n "${MSYSTEM:-}" ]]; then
-  export TMPDIR="$(cygpath -m "${LOCALAPPDATA}/Temp")"
-  mkdir -p "${OUT}/bin"
-  cat >"${OUT}/bin/psql" <<SHIM
-#!/usr/bin/env bash
-set -o pipefail
-"$(command -v psql)" "\$@" | tr -d '\r'
-SHIM
-  chmod +x "${OUT}/bin/psql"
-  export PATH="${OUT}/bin:${PATH}"
-fi
-"${REPO}/scripts/ops/diff-tenant.sh" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}" >/dev/null
+# 4. A user added to tenant A after the backup: loses access on restore.
+NEW_USER="$(sql_live -c "SELECT md5('harness-new-user')::uuid")"
+sql_live -c "INSERT INTO auth.users (id) VALUES ('${NEW_USER}')"
+sql_live -c "INSERT INTO public.user_roles (user_id, tenant_id, role) VALUES ('${NEW_USER}', '${TENANT_A}', 'tenant_admin')"
+# 5. A column added to live since the backup, NOT NULL without a default: the
+#    restore's COPY could not fill it.
+sql_live -c "ALTER TABLE public.events ADD COLUMN harness_required text NOT NULL DEFAULT 'x'" \
+  -c "ALTER TABLE public.events ALTER COLUMN harness_required DROP DEFAULT"
+
+# A stand-in for the archive's Storage files as restore-prod-db.sh extracts
+# them (<dir>/<bucket>/<name>), holding the fixture's logo.
+LOGO="$(sql_live -c "SELECT substring(logo_url from '/public/logos/(.+)$') FROM public.events
+                     WHERE tenant_id = '${TENANT_A}' AND logo_url IS NOT NULL")"
+mkdir -p "$(dirname "${OUT}/storage/logos/${LOGO}")"
+: >"${OUT}/storage/logos/${LOGO}"
+
+echo "==> Running diff-tenant.sh..."
+# No Windows workaround here: diff-tenant.sh handles Windows psql itself
+# (N68b), and this run proves it.
+DIFF_SOURCE=weekly-slot-0.tar.gz DIFF_STORAGE_DIR="${OUT}/storage" \
+  "${REPO}/scripts/ops/diff-tenant.sh" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}" >/dev/null
+
+# live's events fingerprint, computed directly, to compare with the report's.
+FP_EVENTS="$(sql_live -v table=events -v filter="tenant_id = '${TENANT_A}'" -v order_by='"id"' \
+  -f "${REPO}/scripts/ops/tenant-fingerprint.sql")"
 
 check() { # $1 = description, $2 = SQL expression, $3 = table to show on failure
   if [[ "$(report "$2")" == "t" ]]; then
@@ -104,10 +112,35 @@ check "events: nothing added or removed" \
 check "sms_usage: keep_live is true" "($(tbl sms_usage) ->> 'keep_live')::boolean = true"
 check "sms_usage: change is reported (would_change 1, status)" \
   "$(tbl sms_usage) ->> 'would_change' = '1' AND $(tbl sms_usage) -> 'changed_columns' ? 'status'"
-check "no table would add or remove rows" \
+check "no table but user_roles would add or remove rows" \
   "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
-               WHERE (x ->> 'would_add')::int > 0 OR (x ->> 'would_remove')::int > 0)"
+               WHERE x ->> 'table' <> 'user_roles'
+                 AND ((x ->> 'would_add')::int > 0 OR (x ->> 'would_remove')::int > 0))"
 check "tenant is in live" "(r ->> 'tenant_in_live')::boolean"
+check "tenants: keep-live (N68 decision 10)" "($(tbl tenants) ->> 'keep_live')::boolean = true" tenants
+
+echo "==> New fields (N68b)..."
+check "source is the blob name" "r ->> 'source' = 'weekly-slot-0.tar.gz'"
+check "events: live_fingerprint equals tenant-fingerprint.sql on live" \
+  "$(tbl events) ->> 'live_fingerprint' = '${FP_EVENTS}'" events
+check "every restore table has a live_fingerprint" \
+  "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
+               WHERE NOT (x ->> 'keep_live')::boolean
+                 AND NOT coalesce((x ->> 'missing_in_live')::boolean, false)
+                 AND coalesce(x ->> 'live_fingerprint', '') !~ '^[0-9a-f]{32}$')"
+check "keep-live tables have no live_fingerprint" \
+  "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
+               WHERE (x ->> 'keep_live')::boolean AND x ? 'live_fingerprint')"
+check "access: the user added in live loses access, nobody regains" \
+  "r -> 'access' -> 'lose' = '[\"${NEW_USER}\"]'::jsonb
+   AND r -> 'access' -> 'regain' = '[]'::jsonb AND r -> 'access' -> 'role_changes' = '[]'::jsonb"
+check "user_roles: would_remove is 1" "$(tbl user_roles) ->> 'would_remove' = '1'" user_roles
+check "claim_conflicts_returning is 0" "r -> 'claim_conflicts_returning' = '0'::jsonb"
+check "blocking: exactly events.harness_required" \
+  "r -> 'blocking' = '[{\"table\": \"events\", \"columns\": \"harness_required\"}]'::jsonb"
+check "files: the logo is referenced, missing live, present in the archive" \
+  "r -> 'files' = '[{\"bucket\": \"logos\", \"referenced\": 1, \"missing_live\": 1, \"missing_from_archive\": 0}]'::jsonb
+   AND (r ->> 'archive_has_files')::boolean"
 
 if [[ ${FAILED} -ne 0 ]]; then
   echo "RESULT: FAIL"

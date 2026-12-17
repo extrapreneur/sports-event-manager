@@ -39,17 +39,48 @@ const TableDiff = z
     changed_columns: z.record(z.string(), z.number()).default({}),
     columns_only_in_backup: csvWords,
     columns_only_in_live: csvWords,
+    // N68b, restore tables only: md5 of the tenant's live rows
+    // (scripts/ops/tenant-fingerprint.sql). The write refuses when live no
+    // longer matches it.
+    live_fingerprint: z.string().optional(),
   })
   .transform(({ log_or_queue, keep_live, ...rest }) => ({
     ...rest,
     keep_live: keep_live ?? log_or_queue ?? false,
   }))
 
+// The fields below marked N68b were added for the restore (the write). They
+// are optional so reports stored before them still parse; such a report is
+// shown as before, and the restore needs a new preview (needsNewPreview).
+const AccessChanges = z.object({
+  // User ids; the page resolves names from live when it shows them.
+  regain: z.array(z.guid()),
+  lose: z.array(z.guid()),
+  role_changes: z.array(
+    z.object({
+      user_id: z.guid(),
+      backup_roles: z.array(z.string()),
+      live_roles: z.array(z.string()),
+    })
+  ),
+})
+
+const FileCheck = z.object({
+  bucket: z.string(),
+  referenced: z.number(),
+  missing_live: z.number(),
+  // null: the archive carries no Storage files (archive_has_files false).
+  missing_from_archive: z.number().nullable(),
+})
+
 export const RestorePreviewReport = z.object({
   tenant_id: z.guid(),
   tenant_in_live: z.boolean(),
   generated_at: z.string(),
   slot: z.string().default(''),
+  // N68b: the archive's blob name, e.g. weekly-slot-2.tar.gz or pre-restore.tar.gz.
+  source: z.string().optional(),
+  archive_has_files: z.boolean().optional(),
   tables_new_in_live: csvWords,
   tables_unclassified: csvWords,
   tables_out_of_scope: csvWords,
@@ -61,10 +92,32 @@ export const RestorePreviewReport = z.object({
   missing_users: z.array(
     z.object({ table: z.string(), column: z.string(), missing_users: z.number() })
   ),
+  // N68b. access is null when user_roles was not compared;
+  // claim_conflicts_returning is null when participant_claim_conflicts was not.
+  access: AccessChanges.nullable().optional(),
+  claim_conflicts_returning: z.number().nullable().optional(),
+  // Live columns the write cannot fill: NOT NULL, no default, not in the backup.
+  blocking: z.array(z.object({ table: z.string(), columns: csvWords })).optional(),
+  files: z.array(FileCheck).optional(),
 })
 
 export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>
 export type TableDiff = z.infer<typeof TableDiff>
+
+/**
+ * True for a report stored before N68b: it lacks what the restore needs
+ * (source, access, files, blocking, fingerprints), so a new preview must be
+ * run before restoring from it.
+ */
+export function needsNewPreview(report: RestorePreviewReport): boolean {
+  return (
+    report.source === undefined ||
+    report.access === undefined ||
+    report.claim_conflicts_returning === undefined ||
+    report.blocking === undefined ||
+    report.files === undefined
+  )
+}
 
 export interface PreviewSummary {
   tenantId: string

@@ -402,13 +402,32 @@ exist, and schema drift since the backup. Prod is only read, inside `READ ONLY`
 transactions. When it finishes, _Open_ appears next to the tenant on the
 Backups page.
 
+**The slot dropdown has five choices.** `0`-`3` are the weekly slots
+(`weekly-slot-<n>.tar.gz`). `pre-restore` is the restore slot
+(`pre-restore.tar.gz`): the state before the last successful restore. Pick it
+to preview an undo. Until a first restore has been made the file does not
+exist, and the run stops with "No restore has been made yet, so there is
+nothing to undo." The report and the blob's metadata record which archive was
+used (`source`, the blob name).
+
+Since N68b the report also holds what the restore itself needs, still ids and
+counts only: a fingerprint of the tenant's live rows per restore table (the
+restore refuses when live changed after the preview), which users regain or
+lose access and whose roles change (`user_roles`), how many claim conflicts
+come back, live columns the restore cannot fill (NOT NULL, no default, not in
+the backup), and per bucket how many files the restored rows refer to, how
+many of those are missing live and how many are missing from the archive.
+Reports stored before N68b still open, but a restore needs a new preview.
+
 **What a restore does with each table** is decided in
 `supabase/tenant-restore-tables.txt`: `restore` (the tenant's rows become the
 backup's) or `keep-live` (never restored). Decided 2026-11-24: tables that
 record things that already happened (`audit_events`, `auth_events`,
 `checklist_item_events`, `sms_queue`, `sms_usage`, `sms_cap_warnings`, and the
 per-user `admin_guide_dismissals`) keep their live rows — an old `sms_queue`
-row put back as pending would be sent again. The preview shows them in their
+row put back as pending would be sent again. The `tenants` row is kept live
+too (2026-12-15, N68 decision 10): tier, name, slug and SMS settings are
+system-admin decisions, not the club's data. The preview shows them in their
 own "kept as in live" card. CI fails when a migration adds a tenant table
 that is not in the file (`scripts/check-tenant-table-classification.sh`).
 

@@ -18,6 +18,14 @@
 #   <tenant-id>        the tenant's uuid.
 #   <out-dir>          report.md and report.json are written here.
 #
+# Optional environment (set by the workflow):
+#   DIFF_SLOT          label of the slot, e.g. "2 (ISO week 49, captured ...)".
+#   DIFF_SOURCE        the archive's blob name, e.g. weekly-slot-2.tar.gz or
+#                      pre-restore.tar.gz.
+#   DIFF_STORAGE_DIR   the archive's Storage files as restore-prod-db.sh
+#                      extracted them (<dir>/<bucket>/<object name>). Unset or
+#                      empty: the archive has none, and the report says so.
+#
 # Run by .github/workflows/restore-tenant-diff.yml. See docs/ops/backup-and-
 # restore.md §6.
 #
@@ -68,6 +76,12 @@ fi
 mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# Windows (Git Bash): psql is a native program and cannot open the /tmp/...
+# paths that \copy below writes to. A mixed path (C:/Users/...) works for
+# both psql and the shell. Linux and macOS have no cygpath and skip this.
+if command -v cygpath >/dev/null 2>&1; then
+  WORK="$(cygpath -m "$WORK")"
+fi
 
 # What the restore does with each table: supabase/tenant-restore-tables.txt
 # (N25, decided 2026-11-24). keep-live tables are never restored: they record
@@ -80,14 +94,21 @@ KEEP_LIVE=" $(sed 's/#.*//' "$CLASSIFICATION" | awk '$2 == "keep-live" { print $
 CLASSIFIED=" $(sed 's/#.*//' "$CLASSIFICATION" | awk 'NF { print $1 }' | paste -sd' ' -) "
 
 # client_min_messages: DROP SCHEMA ... CASCADE otherwise prints a NOTICE per table.
-restored() { PGOPTIONS='-c client_min_messages=warning' psql "$RESTORED" -X -q -v ON_ERROR_STOP=1 "$@"; }
+# Output goes through tr: Windows psql ends every line with CRLF when piped,
+# and a trailing \r would end up in every id and count read below. A no-op
+# elsewhere. pipefail (set above) keeps psql's exit status.
+restored() { PGOPTIONS='-c client_min_messages=warning' psql "$RESTORED" -X -q -v ON_ERROR_STOP=1 "$@" | tr -d '\r'; }
 # Every statement against prod runs inside BEGIN READ ONLY. A write in a read-
 # only transaction is an error (25006), whatever the role could otherwise do.
 live() {
   psql "$LIVE" -X -q -v ON_ERROR_STOP=1 \
     -c 'SET default_transaction_read_only = on' \
-    -c 'BEGIN READ ONLY' "$@" -c 'COMMIT'
+    -c 'BEGIN READ ONLY' "$@" -c 'COMMIT' | tr -d '\r'
 }
+
+# The fingerprint query shared with the write (N68c), so both compute it the
+# same way. See the file.
+FINGERPRINT_SQL_FILE="$(dirname "$0")/tenant-fingerprint.sql"
 
 echo "==> Finding the tenant's tables in the restored backup..."
 
@@ -119,7 +140,15 @@ echo "==> Copying the tenant's live rows (read-only) into scratch schema n25_liv
 restored -c 'DROP SCHEMA IF EXISTS n25_live CASCADE' -c 'CREATE SCHEMA n25_live'
 
 : >"$WORK/tables.json"
+: >"$WORK/blocking.json"
+# Claim conflicts the restore brings back. Resolving a conflict deletes its
+# row, so this is participant_claim_conflicts' would_add, named so the page
+# need not know that. Set in the loop; null when the table is not compared.
+CLAIMS_RETURNING="null"
 while IFS='|' read -r TABLE FILTER; do
+  KEEP="false"
+  [[ "$KEEP_LIVE" == *" $TABLE "* ]] && KEEP="true"
+
   # Primary key, from the backup's definition of the table.
   PK="$(restored -At -c "
     SELECT string_agg(quote_ident(a.attname), ',' ORDER BY k.ord)
@@ -144,6 +173,33 @@ while IFS='|' read -r TABLE FILTER; do
     continue
   fi
 
+  # Restore tables only: keep-live tables are never written, so neither the
+  # write's "live changed?" check nor its COPY concerns them.
+  FINGERPRINT_JSON=""
+  if [[ "$KEEP" == "false" ]]; then
+    # md5 of the tenant's live rows, all live columns, by primary key (or by
+    # the whole row when there is none). The write recomputes it and refuses
+    # when it differs: live changed after this preview.
+    FINGERPRINT="$(live -At -v table="$TABLE" -v filter="$FILTER" -v order_by="${PK:-t::text}" \
+      -f "$FINGERPRINT_SQL_FILE" | sed '/^$/d' | tail -n1)"
+    FINGERPRINT_JSON="'live_fingerprint', '$FINGERPRINT',"
+
+    # Columns the write's COPY cannot fill: in live only, NOT NULL, no
+    # default. Today they show only as column drift; the COPY would fail.
+    if [[ -n "$ONLY_LIVE" ]]; then
+      BLOCKING="$(live -At -c "
+        SELECT coalesce(string_agg(column_name, ' ' ORDER BY column_name), '')
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = '$TABLE'
+          AND column_name = ANY (string_to_array('$ONLY_LIVE', ' '))
+          AND is_nullable = 'NO' AND column_default IS NULL
+          AND is_generated = 'NEVER' AND is_identity = 'NO'" | sed '/^$/d' | tail -n1)"
+      if [[ -n "$BLOCKING" ]]; then
+        echo "{\"table\": \"$TABLE\", \"columns\": \"$BLOCKING\"}" >>"$WORK/blocking.json"
+      fi
+    fi
+  fi
+
   live -c "\\copy (SELECT $COMMON FROM public.\"$TABLE\" WHERE $FILTER) TO '$WORK/live.csv' WITH CSV" >/dev/null
   restored \
     -c "CREATE TABLE n25_live.\"$TABLE\" AS SELECT $COMMON FROM public.\"$TABLE\" WITH NO DATA" \
@@ -152,6 +208,7 @@ while IFS='|' read -r TABLE FILTER; do
   if [[ -z "$PK" ]]; then
     echo "WARNING: public.$TABLE has no primary key; comparing row counts only." >&2
     restored -At -c "SELECT json_build_object('table', '$TABLE', 'no_primary_key', true,
+        'keep_live', $KEEP, $FINGERPRINT_JSON
         'backup_rows', (SELECT count(*) FROM public.\"$TABLE\" WHERE $FILTER),
         'live_rows', (SELECT count(*) FROM n25_live.\"$TABLE\"))" >>"$WORK/tables.json"
     continue
@@ -159,8 +216,6 @@ while IFS='|' read -r TABLE FILTER; do
 
   JOIN_ON="$(echo "$PK" | tr ',' '\n' | awk '{printf "%sb.%s = l.%s", (NR>1?" AND ":""), $0, $0}')"
   PK_TEXT="$(echo "$PK" | tr ',' '\n' | awk '{printf "%s%s::text", (NR>1?" || \x27,\x27 || ":""), $0}')"
-  KEEP="false"
-  [[ "$KEEP_LIVE" == *" $TABLE "* ]] && KEEP="true"
 
   restored -At -c "
     WITH b AS (SELECT $COMMON FROM public.\"$TABLE\" WHERE $FILTER),
@@ -171,7 +226,7 @@ while IFS='|' read -r TABLE FILTER; do
          changed AS (SELECT * FROM pairs WHERE bj IS DISTINCT FROM lj)
     SELECT json_build_object(
       'table', '$TABLE',
-      'keep_live', $KEEP,
+      'keep_live', $KEEP, $FINGERPRINT_JSON
       'backup_rows', (SELECT count(*) FROM b),
       'live_rows', (SELECT count(*) FROM l),
       'would_add', (SELECT count(*) FROM added),
@@ -193,6 +248,10 @@ while IFS='|' read -r TABLE FILTER; do
       'columns_only_in_backup', '$ONLY_BACKUP',
       'columns_only_in_live', '$ONLY_LIVE'
     )" >>"$WORK/tables.json"
+  if [[ "$TABLE" == "participant_claim_conflicts" ]]; then
+    CLAIMS_RETURNING="$(tail -n1 "$WORK/tables.json" | sed -n 's/.*"would_add" : \([0-9]*\).*/\1/p')"
+    CLAIMS_RETURNING="${CLAIMS_RETURNING:-null}"
+  fi
 done <"$WORK/scope"
 
 echo "==> Checking references to users that no longer exist in live..."
@@ -237,7 +296,83 @@ INBOUND="$(restored -At -c "
     AND parent.relname = ANY (string_to_array('$(paste -sd, "$WORK/scope_tables")', ','))
     AND child.relname <> ALL (string_to_array('$(paste -sd, "$WORK/scope_tables")', ','))")"
 
+echo "==> Who regains or loses access..."
+# From user_roles: the backup's rows for the tenant against live's (already
+# copied into n25_live above). User ids only; the app resolves names when it
+# shows them. null when the table is not in the tenant's scope or not live.
+ACCESS="null"
+USER_ROLES_FILTER="$(grep '^user_roles|' "$WORK/scope" | cut -d'|' -f2- || true)"
+if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_live.user_roles') IS NOT NULL")" == "t" ]]; then
+  ACCESS="$(restored -At -c "
+    WITH b AS (SELECT user_id, array_agg(role ORDER BY role) AS roles
+               FROM public.user_roles WHERE $USER_ROLES_FILTER GROUP BY user_id),
+         l AS (SELECT user_id, array_agg(role ORDER BY role) AS roles
+               FROM n25_live.user_roles GROUP BY user_id)
+    SELECT json_build_object(
+      'regain', (SELECT coalesce(json_agg(user_id ORDER BY user_id), '[]') FROM b
+                 WHERE NOT EXISTS (SELECT 1 FROM l WHERE l.user_id = b.user_id)),
+      'lose', (SELECT coalesce(json_agg(user_id ORDER BY user_id), '[]') FROM l
+               WHERE NOT EXISTS (SELECT 1 FROM b WHERE b.user_id = l.user_id)),
+      'role_changes', (SELECT coalesce(json_agg(json_build_object(
+                         'user_id', b.user_id, 'backup_roles', b.roles, 'live_roles', l.roles)
+                         ORDER BY b.user_id), '[]')
+                       FROM b JOIN l USING (user_id) WHERE b.roles <> l.roles))")"
+fi
+
 restored -c 'DROP SCHEMA n25_live CASCADE' >/dev/null
+
+echo "==> Checking the files the restored rows refer to..."
+# table|column|bucket|how the column holds the file: a bucket path, or a
+# public URL (.../storage/v1/object/public/<bucket>/<path>, as the app's
+# getPublicUrl writes it). Restore tables only: keep-live rows are never
+# written, so their files (feedback-images) do not concern the restore. A new
+# file column needs a line here.
+FILE_REFS="event_info_sections|image_path|event-info-images|path
+events|logo_url|logos|url
+officials|avatar_url|avatars|url
+participants|avatar_url|avatars|url"
+: >"$WORK/refs.sql"
+while IFS='|' read -r TABLE COL BUCKET KIND; do
+  [[ "$KEEP_LIVE" == *" $TABLE "* ]] && continue
+  FILTER="$(grep "^$TABLE|" "$WORK/scope" | cut -d'|' -f2- || true)"
+  [[ -z "$FILTER" ]] && continue
+  [[ "$(restored -At -c "SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = '$TABLE' AND column_name = '$COL'")" == "1" ]] || continue
+  if [[ "$KIND" == "url" ]]; then
+    EXPR="substring(\"$COL\" from '/storage/v1/object/public/$BUCKET/(.+)\$')"
+  else
+    EXPR="\"$COL\""
+  fi
+  [[ -s "$WORK/refs.sql" ]] && echo "UNION" >>"$WORK/refs.sql"
+  echo "SELECT '$BUCKET' AS bucket, $EXPR AS name FROM public.\"$TABLE\" WHERE $FILTER" >>"$WORK/refs.sql"
+done <<<"$FILE_REFS"
+
+: >"$WORK/files.json"
+if [[ -s "$WORK/refs.sql" ]]; then
+  # bucket|name, one per referenced file.
+  restored -At -F'|' -c "SELECT DISTINCT bucket, name FROM ($(cat "$WORK/refs.sql")) s
+                         WHERE coalesce(name, '') <> '' ORDER BY 1, 2" >"$WORK/refs"
+  for BUCKET in $(cut -d'|' -f1 "$WORK/refs" | sort -u); do
+    grep "^$BUCKET|" "$WORK/refs" | cut -d'|' -f2- >"$WORK/names"
+    REFERENCED="$(wc -l <"$WORK/names" | tr -d ' ')"
+    # Live, read-only, through storage.objects: no Storage credential needed.
+    NAMES_LITERAL="$(restored -At -c "SELECT array_agg(name ORDER BY name)::text FROM (
+        SELECT name FROM ($(cat "$WORK/refs.sql")) s WHERE bucket = '$BUCKET' AND coalesce(name, '') <> '') n")"
+    MISSING_LIVE="$(live -At -v names="$NAMES_LITERAL" -v bucket="$BUCKET" -f - <<'SQL' | sed '/^$/d' | tail -n1
+SELECT count(*) FROM unnest(:'names'::text[]) AS n(name)
+WHERE NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = :'bucket' AND o.name = n.name);
+SQL
+)"
+    MISSING_ARCHIVE="null"
+    if [[ -n "${DIFF_STORAGE_DIR:-}" && -d "${DIFF_STORAGE_DIR}" ]]; then
+      MISSING_ARCHIVE=0
+      while IFS= read -r NAME; do
+        [[ -f "${DIFF_STORAGE_DIR}/${BUCKET}/${NAME}" ]] || MISSING_ARCHIVE=$((MISSING_ARCHIVE + 1))
+      done <"$WORK/names"
+    fi
+    echo "{\"bucket\": \"$BUCKET\", \"referenced\": $REFERENCED, \"missing_live\": $MISSING_LIVE, \"missing_from_archive\": $MISSING_ARCHIVE}" >>"$WORK/files.json"
+  done
+fi
 
 echo "==> Writing the report..."
 {
@@ -246,12 +381,18 @@ echo "==> Writing the report..."
   echo "\"tenant_in_live\": $([[ "$LIVE_TENANT" == "1" ]] && echo true || echo false),"
   echo "\"generated_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
   echo "\"slot\": \"${DIFF_SLOT:-}\","
+  echo "\"source\": \"${DIFF_SOURCE:-}\","
+  echo "\"archive_has_files\": $([[ -n "${DIFF_STORAGE_DIR:-}" && -d "${DIFF_STORAGE_DIR}" ]] && echo true || echo false),"
   echo "\"tables_new_in_live\": \"$NEW_IN_LIVE\","
   echo "\"tables_unclassified\": \"$UNCLASSIFIED\","
   echo "\"tables_out_of_scope\": \"$OUT_OF_SCOPE\","
   echo "\"inbound_foreign_keys\": \"$INBOUND\","
   echo "\"tables\": [$(paste -sd, "$WORK/tables.json")],"
-  echo "\"missing_users\": [$(paste -sd, "$WORK/dangling.json")]"
+  echo "\"missing_users\": [$(paste -sd, "$WORK/dangling.json")],"
+  echo "\"access\": $ACCESS,"
+  echo "\"claim_conflicts_returning\": $CLAIMS_RETURNING,"
+  echo "\"blocking\": [$(paste -sd, "$WORK/blocking.json")],"
+  echo "\"files\": [$(paste -sd, "$WORK/files.json")]"
   echo '}'
 } >"$OUT/report.json"
 
@@ -263,9 +404,11 @@ t AS (SELECT x FROM r, jsonb_array_elements(j -> 'tables') AS x)
 SELECT concat_ws(E'\n',
   '## Tenant restore preview (N25 step 2)',
   '',
-  format('Tenant `%s`%s · slot %s · generated %s', j ->> 'tenant_id',
+  format('Tenant `%s`%s · slot %s%s · generated %s', j ->> 'tenant_id',
          CASE WHEN (j ->> 'tenant_in_live')::boolean THEN '' ELSE ' (**not in live: deleted since the backup**)' END,
-         coalesce(nullif(j ->> 'slot', ''), '?'), j ->> 'generated_at'),
+         coalesce(nullif(j ->> 'slot', ''), '?'),
+         CASE WHEN coalesce(j ->> 'source', '') = '' THEN '' ELSE format(' (`%s`)', j ->> 'source') END,
+         j ->> 'generated_at'),
   '',
   'What restoring this tenant from the backup would do to live prod. **Nothing has been written.** Counts and ids only, never values.',
   '',
@@ -296,6 +439,23 @@ SELECT concat_ws(E'\n',
              FROM jsonb_array_elements(j -> 'missing_users') AS m)
   END,
   '',
+  CASE WHEN j -> 'access' IS NULL OR jsonb_typeof(j -> 'access') = 'null' THEN NULL
+       ELSE format('**Access:** %s regain, %s lose, %s change role.',
+                   jsonb_array_length(j -> 'access' -> 'regain'), jsonb_array_length(j -> 'access' -> 'lose'),
+                   jsonb_array_length(j -> 'access' -> 'role_changes')) END,
+  CASE WHEN jsonb_typeof(j -> 'claim_conflicts_returning') = 'number'
+       THEN format('**Claim conflicts that come back:** %s', j ->> 'claim_conflicts_returning') END,
+  CASE WHEN jsonb_array_length(j -> 'blocking') = 0 THEN NULL
+       ELSE '**Blocking: live columns the restore cannot fill (NOT NULL, no default, not in the backup):** ' ||
+            (SELECT string_agg(format('%s (%s)', b ->> 'table', b ->> 'columns'), ', ')
+             FROM jsonb_array_elements(j -> 'blocking') AS b) END,
+  CASE WHEN jsonb_array_length(j -> 'files') = 0 THEN NULL
+       ELSE '**Files referenced by restored rows:** ' ||
+            (SELECT string_agg(format('%s: %s referenced, %s missing live, %s missing from the archive',
+                                      f ->> 'bucket', f ->> 'referenced', f ->> 'missing_live',
+                                      coalesce(f ->> 'missing_from_archive', '?')), '; ')
+             FROM jsonb_array_elements(j -> 'files') AS f)
+            || CASE WHEN (j ->> 'archive_has_files')::boolean THEN '' ELSE ' (the archive has no files)' END END,
   CASE WHEN coalesce(j ->> 'tables_unclassified', '') = '' THEN NULL
        ELSE '**Not classified for restore** (add to supabase/tenant-restore-tables.txt): ' || (j ->> 'tables_unclassified') END,
   CASE WHEN coalesce(j ->> 'tables_new_in_live', '') = '' THEN NULL

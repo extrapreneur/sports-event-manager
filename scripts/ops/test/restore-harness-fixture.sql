@@ -1,5 +1,6 @@
 -- Rows for the restore harness test (restore-harness.test.sh): two tenants,
--- each with events, tenant A also with an sms_usage row (a keep-live table).
+-- each with events, tenant A also with an sms_usage row (a keep-live table)
+-- and a logo on its first event (a file the restored rows refer to).
 -- Applied to BOTH harness databases, so nothing may differ between them:
 -- ids and tokens come from md5() instead of gen_random_uuid(), and
 -- created_at is a fixed value instead of now(). Otherwise diff-tenant.sh
@@ -15,3 +16,9 @@ WHERE t.slug IN ('harness-a', 'harness-b');
 
 INSERT INTO public.sms_usage (id, tenant_id, kind, status, created_at)
 SELECT md5(slug || 'sms')::uuid, id, 'announcement', 'sent', '2000-01-01' FROM public.tenants WHERE slug = 'harness-a';
+
+-- No storage.objects row, so it is missing live. The test puts the file in a
+-- stand-in for the archive's Storage files.
+UPDATE public.events
+SET logo_url = 'http://127.0.0.1:54321/storage/v1/object/public/logos/' || tenant_id || '/' || id || '.png'
+WHERE id = md5('harness-a1')::uuid;

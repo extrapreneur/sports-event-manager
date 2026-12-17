@@ -1,10 +1,14 @@
 name: 'Tenant restore preview (read-only)'
 
-# N25 step 2. Shows what restoring ONE tenant from a weekly backup slot would
-# change in live prod, table by table — and writes nothing to prod.
+# N25 step 2. Shows what restoring ONE tenant from a backup slot would change
+# in live prod, table by table — and writes nothing to prod.
+#
+# The slot is one of the four weekly slots (weekly-slot-0..3.tar.gz) or the
+# restore slot, pre-restore.tar.gz: the state before the last successful
+# restore, so previewing it is the first half of an undo (N68 decision 13).
 #
 #   1. Starts a throwaway local Supabase stack on this runner.
-#   2. Restores the chosen weekly slot into it (scripts/ops/restore-prod-db.sh,
+#   2. Restores the chosen slot into it (scripts/ops/restore-prod-db.sh,
 #      whose prod guard refuses any prod target).
 #   3. Compares the tenant's rows there with live prod
 #      (scripts/ops/diff-tenant.sh). Prod is only read, inside READ ONLY
@@ -32,10 +36,10 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: 'Weekly slot to restore from (see System admin → Backups for which week each holds)'
+        description: 'Slot to restore from: a weekly slot (see System admin → Backups for which week each holds), or pre-restore to undo the last restore'
         required: true
         type: choice
-        options: ['0', '1', '2', '3']
+        options: ['0', '1', '2', '3', 'pre-restore']
       tenant_id:
         description: 'Tenant id (uuid)'
         required: true
@@ -77,21 +81,45 @@ jobs:
           # Same pin as quality.yml and weekly-db-backup.yml.
           version: 2.116.0
 
-      - name: Read the slot's week from its metadata
+      - name: Find the slot's archive and read its metadata
         id: meta
         env:
           BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
           SLOT: ${{ inputs.slot }}
         run: |
-          META=$(az storage blob metadata show \
-            --connection-string "$BLOB_CONN_STR" \
-            --container-name db-snapshots \
-            --name "weekly-slot-${SLOT}.tar.gz" \
-            --query "[isoweek, capturedat]" --output tsv | paste -sd' ' -)
-          read -r WEEK CAPTURED <<<"$META"
-          echo "label=${SLOT} (ISO week ${WEEK:-?}, captured ${CAPTURED:-?})" >> "$GITHUB_OUTPUT"
+          if [ "$SLOT" = "pre-restore" ]; then
+            BLOB="pre-restore.tar.gz"
+            # Written only by a successful restore (N68 decision 13), so it is
+            # missing until the first one.
+            EXISTS=$(az storage blob exists \
+              --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots \
+              --name "$BLOB" --query exists --output tsv)
+            if [ "$EXISTS" != "true" ]; then
+              echo "::error::No restore has been made yet, so there is nothing to undo."
+              exit 1
+            fi
+            CAPTURED=$(az storage blob show \
+              --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots \
+              --name "$BLOB" \
+              --query "metadata.capturedat || properties.lastModified" --output tsv)
+            WEEK=""
+            LABEL="pre-restore (captured ${CAPTURED:-?})"
+          else
+            BLOB="weekly-slot-${SLOT}.tar.gz"
+            META=$(az storage blob metadata show \
+              --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots \
+              --name "$BLOB" \
+              --query "[isoweek, capturedat]" --output tsv | paste -sd' ' -)
+            read -r WEEK CAPTURED <<<"$META"
+            LABEL="${SLOT} (ISO week ${WEEK:-?}, captured ${CAPTURED:-?})"
+          fi
+          echo "blob=${BLOB}" >> "$GITHUB_OUTPUT"
+          echo "label=${LABEL}" >> "$GITHUB_OUTPUT"
           echo "week=${WEEK}" >> "$GITHUB_OUTPUT"
-          echo "Slot ${SLOT}: ISO week ${WEEK:-?}, captured ${CAPTURED:-?}"
+          echo "Slot ${LABEL}"
 
       - name: Start a throwaway local Supabase stack
         env:
@@ -105,21 +133,22 @@ jobs:
         env:
           BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
           RESTORE_CONFIRM: restore
-          SLOT: ${{ inputs.slot }}
+          BLOB: ${{ steps.meta.outputs.blob }}
         run: |
           # stdout carries psql's "COPY <n>" for every prod table; not for a
           # public log. Nor is stderr: a failing COPY quotes the whole row it
           # failed on (DETAIL/CONTEXT), phone numbers included. It goes to a
           # file that the last step stores privately if the job fails (B54).
-          if ! scripts/ops/restore-prod-db.sh "weekly-slot-${SLOT}.tar.gz" \
+          if ! scripts/ops/restore-prod-db.sh "$BLOB" \
             "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
             >/dev/null 2>"$RUNNER_TEMP/restore-stderr.txt"; then
             echo "::error::Restore failed. Details are stored privately, not in this log: container restore-errors, blob error-<tenant-id>.txt."
             exit 1
           fi
           # The script copies the archive's Storage files into the workspace
-          # for a human to upload by hand. Nobody does that here.
-          rm -rf restored-storage-*
+          # (restored-storage-<ts>/<bucket>/...) for a human to upload by
+          # hand. Nobody uploads them here: the diff only checks which files
+          # the restored rows reference are in the archive. Deleted after it.
 
       - name: Diff the tenant against live prod (read-only)
         id: diff
@@ -127,8 +156,13 @@ jobs:
           LIVE_DB_URL: ${{ secrets.PROD_DB_URL }}
           TENANT_ID: ${{ inputs.tenant_id }}
           DIFF_SLOT: ${{ steps.meta.outputs.label }}
+          DIFF_SOURCE: ${{ steps.meta.outputs.blob }}
         run: |
           [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
+          # Archives from before ISO week 44 carry no storage/ directory; the
+          # report then says the archive has no files rather than guessing.
+          DIFF_STORAGE_DIR=$(find . -maxdepth 1 -type d -name 'restored-storage-*' | head -n1)
+          export DIFF_STORAGE_DIR
           # stderr stays out of the public log: a failing psql query quotes the
           # line it failed on, and the users check puts every user uuid the
           # tenant refers to into its query (B54).
@@ -140,12 +174,20 @@ jobs:
             exit 1
           fi
 
+      - name: Delete the archive's Storage files
+        if: always()
+        run: |
+          # Prod files (avatars, logos). The runner is thrown away anyway;
+          # this keeps them off disk for the rest of the job.
+          rm -rf restored-storage-*
+
       - name: Store the report where the Backups page reads it
         env:
           BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
           TENANT_ID: ${{ inputs.tenant_id }}
           SLOT: ${{ inputs.slot }}
           WEEK: ${{ steps.meta.outputs.week }}
+          SOURCE: ${{ steps.meta.outputs.blob }}
         run: |
           # Private container (created on the first run; a no-op after), one
           # blob per tenant, replaced by the next run: the newest preview is the
@@ -161,7 +203,7 @@ jobs:
           az storage blob metadata update --connection-string "$BLOB_CONN_STR" \
             --container-name restore-previews \
             --name "preview-${TENANT_ID}.json" \
-            --metadata "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --metadata "source=${SOURCE}" "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --only-show-errors >/dev/null
           # An earlier failed run's error details are stale now.
           az storage blob delete-batch --connection-string "$BLOB_CONN_STR" \
