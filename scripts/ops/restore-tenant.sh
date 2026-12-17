@@ -31,6 +31,8 @@
 
 set -euo pipefail
 export LC_ALL=C
+# The rows copied out of the backup hold names and phone numbers: private files.
+umask 077
 
 # The prod Supabase project. The ONLY remote target this script accepts.
 PROD_REF="rauvaxuypujbeintnnoe"
@@ -215,7 +217,8 @@ done <"$WORK/preview_fingerprints"
 # Guards on the target, read-only: the tenant's tables as live sees them now.
 # ------------------------------------------------------------------------------
 
-target_ro -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' | cut -d'|' -f1 | sort >"$WORK/target_tables"
+target_ro -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' >"$WORK/target_scope"
+cut -d'|' -f1 "$WORK/target_scope" | sort >"$WORK/target_tables"
 
 [[ "$(target_ro -At -c "SELECT count(*) FROM public.tenants WHERE id = '$TENANT'" | sed '/^$/d' | tail -n1)" == "1" ]] ||
   refuse "the tenant is not in the target database. A restore never creates the tenants row (decision 10)."
@@ -234,6 +237,82 @@ done <"$WORK/target_tables"
 
 echo "==> Guards passed: tenant $TENANT, target $([[ "$TARGET_IS_PROD" == "true" ]] && echo prod || echo "local ($T_DB)"), dry run: $DRY_RUN."
 
-# Steps 3-10 (read-only prep, the transaction) follow in later commits.
-echo "NOT IMPLEMENTED: the restore itself. Nothing was written." >&2
+# ------------------------------------------------------------------------------
+# Read-only prep: what to write, and the backup's rows, before any lock.
+#
+# $WORK/plan, one line per restore table in live, fields separated by |:
+#   table|action|filter|order_by|columns
+#   action    copy   the backup has the table: its rows replace live's
+#             empty  the backup lacks it: the tenant's rows are deleted (decision 5)
+#   filter    the tenant's rows. For copy, the BACKUP's filter and primary key,
+#             as the preview used them for live_fingerprint, so the md5 the
+#             write recomputes is the same query. For empty, live's, as the
+#             preview used them for new_in_live_fingerprints.
+#   columns   copy only: the columns backup and live share, quoted, in one
+#             list for both \copy calls.
+# ------------------------------------------------------------------------------
+
+echo "==> Reading the backup (read-only)..."
+
+backup -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' >"$WORK/backup_scope"
+
+# Same primary-key query as diff-tenant.sh, so order_by matches the preview's.
+pk_of() { # $1 = table, $2 = backup|target_ro
+  "$2" -At -c "
+    SELECT string_agg(quote_ident(a.attname), ',' ORDER BY k.ord)
+    FROM pg_index i
+    CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+    WHERE i.indrelid = 'public.\"$1\"'::regclass AND i.indisprimary" | sed '/^$/d' | tail -n1
+}
+
+COLS_SQL="SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = '%s'
+            AND is_generated = 'NEVER' ORDER BY column_name"
+
+: >"$WORK/plan"
+while read -r T; do
+  [[ "$RESTORE" == *" $T "* ]] || continue
+
+  # Columns a COPY cannot write as-is: identity and generated columns, and
+  # serial defaults (an explicit id would leave the sequence behind). None
+  # exist in public today; refuse rather than half-handle one that appears.
+  ODD="$(target_ro -At -c "
+    SELECT coalesce(string_agg(column_name, ' ' ORDER BY column_name), '')
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = '$T'
+      AND (is_identity = 'YES' OR is_generated <> 'NEVER' OR column_default LIKE 'nextval(%')" |
+    sed '/^$/d' | tail -n1)"
+  [[ -z "$ODD" ]] || refuse "$T has identity, generated or serial columns ($ODD); the restore does not handle them."
+
+  B_FILTER="$(awk -F'|' -v t="$T" '$1 == t { sub(/^[^|]*\|/, ""); print; exit }' "$WORK/backup_scope")"
+  if [[ -z "$B_FILTER" ]]; then
+    T_FILTER="$(awk -F'|' -v t="$T" '$1 == t { sub(/^[^|]*\|/, ""); print; exit }' "$WORK/target_scope")"
+    PK="$(pk_of "$T" target_ro)"
+    [[ -n "$PK" ]] || refuse "$T has no primary key."
+    echo "$T|empty|$T_FILTER|$PK|" >>"$WORK/plan"
+    continue
+  fi
+
+  PK="$(pk_of "$T" backup)"
+  [[ -n "$PK" ]] || refuse "$T has no primary key in the backup."
+  # shellcheck disable=SC2059
+  backup -At -c "$(printf "$COLS_SQL" "$T")" | sed '/^$/d' | sort >"$WORK/cols_backup"
+  # shellcheck disable=SC2059
+  target_ro -At -c "$(printf "$COLS_SQL" "$T")" | sed '/^$/d' | sort >"$WORK/cols_target"
+  COMMON="$(comm -12 "$WORK/cols_backup" "$WORK/cols_target" | sed 's/.*/"&"/' | paste -sd, -)"
+  [[ -n "$COMMON" ]] || refuse "$T has no columns in common between backup and live."
+  echo "$T|copy|$B_FILTER|$PK|$COMMON" >>"$WORK/plan"
+
+  # The tenant's rows out of the backup, into a private file. Written back in
+  # inside the transaction. CSV keeps NULL and empty string apart.
+  backup -c "\\copy (SELECT $COMMON FROM public.\"$T\" WHERE $B_FILTER) TO '$WORK/rows_$T.csv' WITH CSV" >/dev/null
+  # Counted by Postgres, not wc: a text value with a newline spans CSV lines.
+  echo "    $T: $(backup -At -c "SELECT count(*) FROM public.\"$T\" WHERE $B_FILTER" | tail -n1) rows in the backup"
+done <"$WORK/target_tables"
+
+echo "    restore tables: $(grep -c '|copy|' "$WORK/plan" || true) from the backup, $(grep -c '|empty|' "$WORK/plan" || true) to empty (not in the backup)"
+
+# Steps 4-10 (the transaction) follow in later commits.
+echo "NOT IMPLEMENTED: the write itself. Nothing was written." >&2
 exit 3
