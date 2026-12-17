@@ -52,6 +52,8 @@ const TableDiff = z
 // The fields below marked N68b were added for the restore (the write). They
 // are optional so reports stored before them still parse; such a report is
 // shown as before, and the restore needs a new preview (needsNewPreview).
+const EventAccess = z.object({ user_id: z.guid(), event_id: z.guid() })
+
 const AccessChanges = z.object({
   // User ids; the page resolves names from live when it shows them.
   regain: z.array(z.guid()),
@@ -63,6 +65,11 @@ const AccessChanges = z.object({
       live_roles: z.array(z.string()),
     })
   ),
+  // N68b: the (user, event) pairs from official_events, which is how an
+  // official reads an event since N23. null when official_events/officials
+  // was not compared.
+  event_regain: z.array(EventAccess).nullable().optional(),
+  event_lose: z.array(EventAccess).nullable().optional(),
 })
 
 const FileCheck = z.object({
@@ -80,6 +87,9 @@ export const RestorePreviewReport = z.object({
   slot: z.string().default(''),
   // N68b: the archive's blob name, e.g. weekly-slot-2.tar.gz or pre-restore.tar.gz.
   source: z.string().optional(),
+  // N68b: the source blob's ETag when the preview was made, quotes stripped.
+  // The restore refuses when the blob's ETag has changed since (N68d).
+  source_etag: z.string().optional(),
   archive_has_files: z.boolean().optional(),
   tables_new_in_live: csvWords,
   tables_unclassified: csvWords,
@@ -105,14 +115,18 @@ export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>
 export type TableDiff = z.infer<typeof TableDiff>
 
 /**
- * True for a report stored before N68b: it lacks what the restore needs
- * (source, access, files, blocking, fingerprints), so a new preview must be
- * run before restoring from it.
+ * True for a report stored before N68b: it lacks what the restore needs, so a
+ * new preview must be run before restoring from it. Checked: source,
+ * source_etag, access (and its event_regain / event_lose),
+ * claim_conflicts_returning, blocking and files.
  */
 export function needsNewPreview(report: RestorePreviewReport): boolean {
   return (
     report.source === undefined ||
+    report.source_etag === undefined ||
     report.access === undefined ||
+    (report.access !== null &&
+      (report.access.event_regain === undefined || report.access.event_lose === undefined)) ||
     report.claim_conflicts_returning === undefined ||
     report.blocking === undefined ||
     report.files === undefined

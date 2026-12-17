@@ -22,3 +22,13 @@ SELECT md5(slug || 'sms')::uuid, id, 'announcement', 'sent', '2000-01-01' FROM p
 UPDATE public.events
 SET logo_url = 'http://127.0.0.1:54321/storage/v1/object/public/logos/' || tenant_id || '/' || id || '.png'
 WHERE id = md5('harness-a1')::uuid;
+
+-- An official in tenant A who belongs to event 1 (official_events). The
+-- tenant has two events, so the fill trigger adds no membership of its own.
+-- user_id is set by the test (auth.users is not part of the archive restore).
+-- The test deletes the membership in live only.
+INSERT INTO public.officials (id, tenant_id, user_id, name, phone, created_at)
+SELECT md5('harness-official')::uuid, id, NULL, 'Harness official', '+46700000001', '2000-01-01'
+FROM public.tenants WHERE slug = 'harness-a';
+INSERT INTO public.official_events (official_id, event_id, tenant_id, created_at)
+VALUES (md5('harness-official')::uuid, md5('harness-a1')::uuid, md5('harness-a')::uuid, '2000-01-01');

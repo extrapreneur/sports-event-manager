@@ -84,12 +84,15 @@ detail where they conflict.
       redoes.
     - **Empty until the first restore.** Picking `pre-restore` when the file does not
       exist stops with a plain message.
-    - **Retention: 28 days, deleted by an Azure lifecycle rule** on the `pre-restore`
-      prefix (covers the slot and a leftover pending file). The same as the weekly slots
+    - **Retention: 28 days, deleted by an Azure lifecycle rule** limited to the
+      prefixes `pre-restore.` and `pre-restore-pending.` (covers the slot and a leftover
+      pending file). Not the bare `pre-restore`: that would also match manual dumps named
+      `pre-restore-<date>_pre-migration_<ts>.tar.gz`
+      (`docs/ops/backup-and-restore.md` passes `pre-restore-<date>` to `snapshot-prod-db.sh`). The same as the weekly slots
       (~28 days of every tenant's data), so no new retention class. The undo window is
       28 days or until the next successful restore, whichever comes first.
     - Retention of the manual `snapshot-prod-db.sh` dumps is not covered here and was not
-      found documented.
+      found documented. The rule's prefixes above are chosen so it never touches them.
 14. **What the restore removes from people (Eddo, 2026-12-16): (b) only, as a separate
     card, not part of N68.** The workflow saves the two lists of §6 (people to re-invite;
     shifts lost by people who stay) as a private file just before the write, deleted
@@ -100,7 +103,10 @@ detail where they conflict.
 15. **No preview age limit (Eddo, 2026-12-16).** A preview is for one slot and one
     tenant. To restore another slot, run a new preview of that slot first; the restore
     refuses when the source or tenant does not match the stored preview. How old the
-    preview is does not matter.
+    preview is does not matter. The restore also refuses when the source blob's current
+    ETag differs from the one stored in the preview (`source_etag`): the backup changed
+    since the preview (see N68d, step 1 and 3). This includes `weekly-slot-<n>`, which is
+    overwritten every 4 weeks.
 
 ## 2. Steps (one PR each)
 
@@ -216,8 +222,13 @@ the fingerprint the preview stores.
   preview does.
 - **Steps:**
   1. Read the stored preview: source and tenant match the inputs (no age limit, decision 15).
+     Refuse when the source blob's current ETag differs from the preview's `source_etag`:
+     "The backup changed since the preview. Run a new preview." This also covers
+     `weekly-slot-<n>`, which is overwritten every 4 weeks.
   2. Check the typed name against prod (read-only).
-  3. Download the source and restore it into the local stack (`restore-prod-db.sh`). From
+  3. Download the source, only if its ETag is unchanged (an `if-match` on the download;
+     **whether `az storage blob download` supports this is not checked yet**), and restore it
+     into the local stack (`restore-prod-db.sh`). From
      here on the run uses its own copy, so step 6 may overwrite `pre-restore.tar.gz` even
      when it is the source (an undo).
   4. Pre-restore snapshot, **skipped with `dry_run`**: dump prod (roles/schema/data, same
@@ -283,7 +294,8 @@ the fingerprint the preview stores.
 - [ ] Environment secrets: write DB URL (direct connection or session-mode pooler, not
       transaction mode); copy of `PROD_BLOB_CONNECTION_STRING`; `PROD_SUPABASE_URL` and the
       service-role key (file uploads).
-- [ ] Azure lifecycle rule on the `pre-restore` prefix: delete after 28 days (decision 13).
+- [ ] Azure lifecycle rule on the prefixes `pre-restore.` and `pre-restore-pending.` (not the
+      bare `pre-restore`, which also matches manual dumps): delete after 28 days (decision 13).
 - [ ] Check that the app's `db-snapshots` SAS can read `pre-restore.tar.gz`'s metadata.
 - [ ] N68a pushed to prod before the first restore.
 - [ ] A new-format preview on Viadal, then the first restore as `dry_run`.

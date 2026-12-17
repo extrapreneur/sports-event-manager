@@ -22,6 +22,8 @@
 #   DIFF_SLOT          label of the slot, e.g. "2 (ISO week 49, captured ...)".
 #   DIFF_SOURCE        the archive's blob name, e.g. weekly-slot-2.tar.gz or
 #                      pre-restore.tar.gz.
+#   DIFF_SOURCE_ETAG   that blob's ETag when the preview was made, quotes
+#                      stripped (the write refuses when it has changed).
 #   DIFF_STORAGE_DIR   the archive's Storage files as restore-prod-db.sh
 #                      extracted them (<dir>/<bucket>/<object name>). Unset or
 #                      empty: the archive has none, and the report says so.
@@ -43,6 +45,8 @@
 # preview-<tenant-id>.json in the restore-previews container and read on
 # System admin -> Backups; the rows it describes hold phone numbers and
 # names. Changed rows are described by which columns differ, not how.
+# The one exception: role_changes names the roles (e.g. tenant_admin). A role
+# label is not personal data, and "which role changes" is the point of it.
 # ==============================================================================
 
 set -euo pipefail
@@ -300,6 +304,37 @@ echo "==> Who regains or loses access..."
 # From user_roles: the backup's rows for the tenant against live's (already
 # copied into n25_live above). User ids only; the app resolves names when it
 # shows them. null when the table is not in the tenant's scope or not live.
+#
+# Since N23 an official reads an event only through official_events (joined to
+# officials for the user), so event_regain / event_lose are the (user, event)
+# pairs the backup has and live lacks, and the reverse. They are null when
+# official_events or officials is not compared; access itself stays null when
+# user_roles is not (the tables travel together in practice).
+EVENT_REGAIN="null"
+EVENT_LOSE="null"
+OE_FILTER="$(grep '^official_events|' "$WORK/scope" | cut -d'|' -f2- || true)"
+OFF_FILTER="$(grep '^officials|' "$WORK/scope" | cut -d'|' -f2- || true)"
+if [[ -n "$OE_FILTER" && -n "$OFF_FILTER" \
+  && "$(restored -At -c "SELECT to_regclass('n25_live.official_events') IS NOT NULL AND to_regclass('n25_live.officials') IS NOT NULL")" == "t" ]]; then
+  EVENT_JSON="$(restored -At -c "
+    WITH b AS (SELECT o.user_id, oe.event_id
+               FROM (SELECT official_id, event_id FROM public.official_events WHERE $OE_FILTER) oe
+               JOIN (SELECT id, user_id FROM public.officials WHERE $OFF_FILTER) o ON o.id = oe.official_id
+               WHERE o.user_id IS NOT NULL),
+         l AS (SELECT o.user_id, oe.event_id
+               FROM n25_live.official_events oe
+               JOIN n25_live.officials o ON o.id = oe.official_id
+               WHERE o.user_id IS NOT NULL),
+         r AS (SELECT user_id, event_id FROM b EXCEPT SELECT user_id, event_id FROM l),
+         x AS (SELECT user_id, event_id FROM l EXCEPT SELECT user_id, event_id FROM b)
+    SELECT (SELECT coalesce(json_agg(json_build_object('user_id', user_id, 'event_id', event_id)
+                                     ORDER BY user_id, event_id), '[]') FROM r)
+           || '|' ||
+           (SELECT coalesce(json_agg(json_build_object('user_id', user_id, 'event_id', event_id)
+                                     ORDER BY user_id, event_id), '[]') FROM x)")"
+  EVENT_REGAIN="${EVENT_JSON%%|*}"
+  EVENT_LOSE="${EVENT_JSON#*|}"
+fi
 ACCESS="null"
 USER_ROLES_FILTER="$(grep '^user_roles|' "$WORK/scope" | cut -d'|' -f2- || true)"
 if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_live.user_roles') IS NOT NULL")" == "t" ]]; then
@@ -316,7 +351,9 @@ if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_liv
       'role_changes', (SELECT coalesce(json_agg(json_build_object(
                          'user_id', b.user_id, 'backup_roles', b.roles, 'live_roles', l.roles)
                          ORDER BY b.user_id), '[]')
-                       FROM b JOIN l USING (user_id) WHERE b.roles <> l.roles))")"
+                       FROM b JOIN l USING (user_id) WHERE b.roles <> l.roles),
+      'event_regain', '$EVENT_REGAIN'::json,
+      'event_lose', '$EVENT_LOSE'::json)")"
 fi
 
 restored -c 'DROP SCHEMA n25_live CASCADE' >/dev/null
@@ -382,6 +419,7 @@ echo "==> Writing the report..."
   echo "\"generated_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
   echo "\"slot\": \"${DIFF_SLOT:-}\","
   echo "\"source\": \"${DIFF_SOURCE:-}\","
+  echo "\"source_etag\": \"${DIFF_SOURCE_ETAG:-}\","
   echo "\"archive_has_files\": $([[ -n "${DIFF_STORAGE_DIR:-}" && -d "${DIFF_STORAGE_DIR}" ]] && echo true || echo false),"
   echo "\"tables_new_in_live\": \"$NEW_IN_LIVE\","
   echo "\"tables_unclassified\": \"$UNCLASSIFIED\","
@@ -440,9 +478,14 @@ SELECT concat_ws(E'\n',
   END,
   '',
   CASE WHEN j -> 'access' IS NULL OR jsonb_typeof(j -> 'access') = 'null' THEN NULL
-       ELSE format('**Access:** %s regain, %s lose, %s change role.',
+       ELSE format('**Access:** %s regain, %s lose, %s change role%s.',
                    jsonb_array_length(j -> 'access' -> 'regain'), jsonb_array_length(j -> 'access' -> 'lose'),
-                   jsonb_array_length(j -> 'access' -> 'role_changes')) END,
+                   jsonb_array_length(j -> 'access' -> 'role_changes'),
+                   CASE WHEN jsonb_typeof(j -> 'access' -> 'event_regain') = 'array'
+                        THEN format('; %s regain an event, %s lose an event',
+                                    jsonb_array_length(j -> 'access' -> 'event_regain'),
+                                    jsonb_array_length(j -> 'access' -> 'event_lose'))
+                        ELSE '' END) END,
   CASE WHEN jsonb_typeof(j -> 'claim_conflicts_returning') = 'number'
        THEN format('**Claim conflicts that come back:** %s', j ->> 'claim_conflicts_returning') END,
   CASE WHEN jsonb_array_length(j -> 'blocking') = 0 THEN NULL

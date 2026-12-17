@@ -116,7 +116,18 @@ jobs:
             read -r WEEK CAPTURED <<<"$META"
             LABEL="${SLOT} (ISO week ${WEEK:-?}, captured ${CAPTURED:-?})"
           fi
+          # The blob's ETag now, before it is downloaded: if the archive is
+          # replaced in between, the stored ETag is the older one, so the
+          # write (N68d) refuses rather than trusting a preview of other data.
+          # Quotes stripped: the CLI returns it quoted, and an Azure metadata
+          # value must be plain ASCII.
+          ETAG=$(az storage blob show \
+            --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots \
+            --name "$BLOB" \
+            --query properties.etag --output tsv | tr -d '"')
           echo "blob=${BLOB}" >> "$GITHUB_OUTPUT"
+          echo "etag=${ETAG}" >> "$GITHUB_OUTPUT"
           echo "label=${LABEL}" >> "$GITHUB_OUTPUT"
           echo "week=${WEEK}" >> "$GITHUB_OUTPUT"
           echo "Slot ${LABEL}"
@@ -157,6 +168,7 @@ jobs:
           TENANT_ID: ${{ inputs.tenant_id }}
           DIFF_SLOT: ${{ steps.meta.outputs.label }}
           DIFF_SOURCE: ${{ steps.meta.outputs.blob }}
+          DIFF_SOURCE_ETAG: ${{ steps.meta.outputs.etag }}
         run: |
           [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
           # Archives from before ISO week 44 carry no storage/ directory; the
@@ -188,6 +200,7 @@ jobs:
           SLOT: ${{ inputs.slot }}
           WEEK: ${{ steps.meta.outputs.week }}
           SOURCE: ${{ steps.meta.outputs.blob }}
+          SOURCE_ETAG: ${{ steps.meta.outputs.etag }}
         run: |
           # Private container (created on the first run; a no-op after), one
           # blob per tenant, replaced by the next run: the newest preview is the
@@ -203,7 +216,7 @@ jobs:
           az storage blob metadata update --connection-string "$BLOB_CONN_STR" \
             --container-name restore-previews \
             --name "preview-${TENANT_ID}.json" \
-            --metadata "source=${SOURCE}" "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --metadata "source=${SOURCE}" "sourceetag=${SOURCE_ETAG}" "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --only-show-errors >/dev/null
           # An earlier failed run's error details are stale now.
           az storage blob delete-batch --connection-string "$BLOB_CONN_STR" \

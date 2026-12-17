@@ -408,12 +408,12 @@ Backups page.
 to preview an undo. Until a first restore has been made the file does not
 exist, and the run stops with "No restore has been made yet, so there is
 nothing to undo." The report and the blob's metadata record which archive was
-used (`source`, the blob name).
+used (`source`, the blob name, and `source_etag`, the blob's ETag when the preview was made, quotes stripped; the restore refuses if it has changed).
 
 Since N68b the report also holds what the restore itself needs, still ids and
-counts only: a fingerprint of the tenant's live rows per restore table (the
+counts only (the one exception: role names, e.g. `tenant_admin`, which are not personal data): a fingerprint of the tenant's live rows per restore table (the
 restore refuses when live changed after the preview), which users regain or
-lose access and whose roles change (`user_roles`), how many claim conflicts
+lose access and whose roles change (`user_roles`), and which users regain or lose an event (`official_events`), how many claim conflicts
 come back, live columns the restore cannot fill (NOT NULL, no default, not in
 the backup), and per bucket how many files the restored rows refer to, how
 many of those are missing live and how many are missing from the archive.
