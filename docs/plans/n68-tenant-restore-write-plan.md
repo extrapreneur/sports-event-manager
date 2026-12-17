@@ -182,36 +182,115 @@ the fingerprint the preview stores.
 
 ### N68c — the write script
 
-- **Files:** `scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant> <preview.json>`,
-  `scripts/ops/tenant-fk-check.sql`. The integrity check stays script-side: no RPC exposed
-  through PostgREST, nothing for `database.ts`.
-- **Guard:** target must be localhost or the prod ref; refuse dev and perf refs. Backup DB
-  must be localhost.
-- **Before the transaction:** `\copy` each restore table's tenant rows out of the backup
-  (columns common to backup and live, filters from `tenant-scope.sql`).
-- **One `psql -1` run:**
-  1. `SET LOCAL lock_timeout`, `statement_timeout`, `session_replication_role = replica`.
-  2. `LOCK` the restore tables `IN SHARE ROW EXCLUSIVE MODE` (other tenants' writes wait
-     seconds, they do not fail).
-  3. Recompute fingerprints; refuse on mismatch with the preview. Inside the transaction,
-     under the locks, so nothing changes between check and write.
-  4. `DELETE` the tenant's rows: one-hop tables (filtered through a parent) first, then
-     `tenant_id` tables. The `tenants` row is never deleted or written (decision 10).
+Detailed 2026-12-17 (Eddo), checked against the local database (Postgres 17.6):
+every foreign key, column defaults and identity/generated columns, and the
+`audit_events` CHECKs.
+
+- **Files:**
+  - `scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant> <preview.json> [--dry-run]`
+  - `scripts/ops/tenant-orphans.sql`: finds rows whose parent is gone and applies each
+    FK's `ON DELETE` action (step 7).
+  - `scripts/ops/tenant-fk-check.sql`: the final integrity check (step 8).
+  - `scripts/ops/test/restore-tenant.test.sh`: the tests, on the existing harness.
+
+  The integrity check stays script-side: no RPC exposed through PostgREST, nothing for
+  `database.ts`.
+
+- **Decided 2026-12-17 (Eddo):**
+  - **Another tenant's orphan → refuse.** A single-column FK (`assignments.official_id`,
+    `participant_stages.stage_id`, `sms_queue.announcement_id`, ...) does not stop a row
+    of tenant B from pointing at a row of tenant A. If the restore would leave such a row
+    without its parent, it refuses and writes nothing. A cascade would change tenant B
+    silently, against "the other tenants are untouched". **Educated guess:** never happens
+    today (the app and `validate_tenant` prevent cross-tenant links); if it does, the data
+    was already broken. Tenant A's own keep-live rows still cascade (decision 2).
+  - **The integrity check covers whole child tables**, every tenant, not only the
+    tenant's rows: a second safety net for the orphan step. About a second at today's
+    size. It refuses on a broken link the restore did not cause; **educated guess:** prod
+    has none, since FKs are enforced on every normal write.
+  - **`--dry-run`:** the whole transaction runs, every check included, then `ROLLBACK`.
+    Prints the same counts. Takes the same locks, so other tenants' writes wait seconds.
+
+- **Guards, before anything runs:**
+  - Target is an allowlist: host `localhost`/`127.0.0.1`, or the prod ref. Not a deny list
+    of dev and perf refs, which would let any new environment through.
+  - Backup DB must be localhost, and not the same database as the target.
+  - Tenant id must be a lowercase uuid (same check as `diff-tenant.sh`).
+  - `preview.json` must be for this tenant and carry `live_fingerprint` on every restore
+    table. An old-format preview → "Run a new preview."
+  - `blocking` must be empty, else refuse naming the table: the `COPY` would fail on a
+    NOT NULL column.
+  - Every restore table in live must have a fingerprint in the preview. A table without
+    one was created after the preview → refuse.
+
+- **Before the transaction (read-only):**
+  - `tenant-scope.sql` against the backup → table + filter, as the preview does.
+  - Columns common to backup and live. Primary key from the backup, as the preview, so
+    the fingerprint is ordered the same way.
+  - `\copy` each restore table's tenant rows out of the backup into private temp files
+    (the same Windows path fix as `diff-tenant.sh`).
+
+- **One `psql -1` run** (`ON_ERROR_STOP=1`, `\set VERBOSITY terse`):
+  1. `SET LOCAL lock_timeout` (~10s), `statement_timeout`, `session_replication_role = replica`.
+  2. `LOCK` every restore table in live `IN SHARE ROW EXCLUSIVE MODE` (other tenants'
+     writes wait seconds, they do not fail).
+  3. Recompute fingerprints with `tenant-fingerprint.sql`; any mismatch with the preview →
+     error, rollback, "Live changed since the preview." Inside the transaction, under the
+     locks, so nothing changes between check and write.
+  4. `DELETE` the tenant's rows: one-hop tables first (their filter reads the parent),
+     then `tenant_id` tables. Never `tenants` (decision 10), never keep-live tables.
   5. Restore tables missing from the backup: `DELETE` only (decision 5).
-  6. `\copy` the backup's rows in.
-  7. Apply each FK's `ON DELETE` action (`pg_constraint.confdeltype`) to rows whose parent
-     no longer exists — see risk 1. This includes FKs to `auth.users`, for accounts deleted
-     since the backup (decision 8).
-  8. Integrity check: every FK whose child table is in the tenant's scope, keep-live tables
-     and `auth.users` included. Errors name the constraint and a count, never values.
-  9. Insert the `audit_events` row: `actor_role = 'system_admin'`, `actor_user_id` null,
-     `detail` = source, preview time, run id.
+  6. `\copy` the backup's rows in, with the explicit common-column list.
+  7. Orphans, in a loop until a pass changes nothing — see risk 1. Child rows whose parent
+     is gone, keep-live children (`sms_queue`, ...) and FKs to `auth.users` included, for
+     accounts deleted since the backup (decision 8).
+     - Any orphan outside the tenant's scope → refuse (decided above).
+     - `confdeltype` `c` → delete. `n` → set to null only the `confdelsetcols` columns,
+       or every FK column when that list is empty. `event_distances_stage_tenant_fkey` is
+       `SET NULL (stage_id)`: nulling all its columns would null `tenant_id`.
+     - `a`, `r`, `d` → refuse as unsupported. None exist today (only `c` and `n`).
+  8. Integrity check: every FK whose child or parent is a restore table, over the whole
+     child table (decided above), `auth.users` included. Errors name the constraint and
+     a count, never values.
+  9. Insert the `audit_events` row: `action 'tenant_restored'`,
+     `actor_role 'system_admin'`, `actor_user_id` null, `tenant_id` and `target_id` = the tenant,
+     `target_type 'tenant'`, `detail` = source, preview time, run id (from env set by
+     N68d).
+  10. `COMMIT`, or `ROLLBACK` with `--dry-run`.
+
+- **Output:** counts only. Per table: rows deleted / inserted. Per FK: rows cascaded /
+  nulled. N68d can put it in the job summary.
+
+- **Personal data in errors:** a failed `COPY` or constraint prints the failing row in
+  its DETAIL and CONTEXT lines (names, phones). `VERBOSITY terse` drops those lines.
+  N68d still sends stderr to the private `restore-errors` container, as the preview does.
+
+- **Unknown, settle first in the harness:** running the shared `tenant-fingerprint.sql`
+  inside the `psql -1` run and capturing its value (`\i` then `\gset`). **Educated
+  guess:** it works. Fallback: the query as a `pg_temp` function, created per session (no
+  migration), used by the preview too so both still compute it identically.
+
+- **Checked, no work needed:** no serial, identity or generated columns in `public`;
+  every public table has a primary key; `audit_events` accepts `target_type 'tenant'`.
+  The script still refuses if one of those appears later.
+
 - **DB change:** none.
-- **Local test:** the test harness (`scripts/ops/test/restore-harness.sh setup`) gives a
-  restored "backup" database and a "live" one. Mutate live, then assert: tenant A equals
-  the backup; tenant B untouched; keep-live rows untouched; an injected orphan rolls the
-  whole transaction back; a changed fingerprint refuses.
-- **Depends on:** N68b.
+- **Local test** (`scripts/ops/test/restore-harness.sh setup` gives a restored "backup"
+  database and a "live" one; mutate live, then assert):
+  - tenant A equals the backup: fingerprint after = fingerprint of the backup;
+  - tenant B unchanged (fingerprints before and after);
+  - keep-live rows unchanged, except the cascades below;
+  - an announcement created after the backup → its `sms_queue` rows are gone (decision 2);
+  - a user deleted after the backup → `officials.user_id` null, `user_roles` row gone
+    (decision 8);
+  - a stage deleted after the backup → `event_distances.stage_id` null, `tenant_id` kept;
+  - a restore table missing from the backup → the tenant's rows emptied (decision 5);
+  - a live row changed after the preview → refused, nothing written;
+  - an orphan injected in tenant B → refused, nothing written;
+  - `--dry-run` → nothing written;
+  - a target that is neither localhost nor the prod ref → refused.
+- **Depends on:** N68b. Branch `feat/N68c-write-script` from N68b's branch until N68b
+  merges, then rebase on main.
 
 ### N68d — the restore workflow
 
