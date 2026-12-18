@@ -48,6 +48,10 @@ cleanup() {
   if [[ ${SETUP_OK} -eq 1 ]]; then
     "${HARNESS}" teardown >/dev/null 2>&1 || echo "WARNING: teardown failed; run ${HARNESS} teardown" >&2
   else
+    if [[ -s "${OUT}/setup.log" ]]; then
+      echo "Setup failed. Last lines of setup.log:" >&2
+      tail -n 20 "${OUT}/setup.log" >&2
+    fi
     "${HARNESS}" teardown >/dev/null 2>&1 || true
   fi
   rm -rf "${OUT}"
