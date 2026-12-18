@@ -362,36 +362,26 @@ account — an `op` call against the wrong account fails confusingly.
 
 ## 6. Restoring a single tenant
 
-**There is no supported way to do this today**, and the obvious approach is
-more dangerous than it looks.
+**One tenant is restored in three steps, all started from System admin →
+Backups (`/admin/backups`, SYS-04):**
 
-A full restore to fix one tenant discards every other tenant's writes since
-the backup point. With three tenants in prod running real events, that is
-likely to turn one tenant's problem into three.
+1. Pick a slot. The page lists the weekly slots through the same list-only
+   token as the freshness alert (§4c) and shows, for each of the last four ISO
+   weeks, which slot holds it, or that the week has no backup at all.
+2. Run a read-only preview of that slot for the tenant (below).
+3. Restore: the workflow _Tenant restore (writes to prod)_ (§6.2), behind an
+   approval, with a snapshot of all of prod taken right before the write as
+   the undo point.
 
-Extracting one tenant's rows from a backup and writing them back over live
-data is not safe to improvise either: every table is tenant-scoped via
-`tenant_id`, but foreign keys cross tables, and a partial restore can leave
-dangling references — an assignment pointing at an official the restore
-removed. A restore that half-succeeds is worse than the original loss, because
-now nothing is trustworthy.
+**Why not a full restore?** A full restore to fix one tenant discards every
+other tenant's writes since the backup point. With three tenants in prod
+running real events, that turns one tenant's problem into three. And a
+hand-written partial restore can leave dangling references (an assignment
+pointing at an official the restore removed). The restore script avoids both:
+one tenant, one transaction, every foreign key checked before the commit
+(§6.1).
 
-If a single tenant needs recovering before this is built:
-
-1. Restore the backup into a **separate** Supabase project or a local stack,
-   not over prod. `scripts/ops/restore-prod-db.sh` is built for exactly this
-   and refuses to target prod.
-2. Extract that tenant's rows there, in a database nobody is using.
-3. Write them back as a reviewed, deliberate migration — with a snapshot taken
-   first (§4 step 2).
-
-Building this properly is card N25 (split from N9). Its first step is done:
-**System admin → Backups** (`/admin/backups`, SYS-04) lists the weekly slots
-through the same list-only token as the freshness alert (§4c) and shows, for
-each of the last four ISO weeks, which slot holds it — or that the week has no
-backup at all. Use it to pick the slot for step 1 above.
-
-**Step 2 is done too: a read-only preview.** On the Backups page, copy the
+**The preview (step 2).** On the Backups page, copy the
 tenant's id from _Restore previews_ and follow _Run a preview in GitHub_
 (workflow _Tenant restore preview (read-only)_,
 `.github/workflows/restore-tenant-diff.yml`) with a slot. The run restores the
@@ -481,9 +471,10 @@ The same diff can be run by hand: `scripts/ops/diff-tenant.sh <restored-db-url>
 ### 6.1 Writing a tenant back (N68c)
 
 **Step 3 is the script `scripts/ops/restore-tenant.sh`.** It writes one tenant's
-rows from a backup into the target database, in one transaction. The workflow
-that runs it against prod (N68d) is not built yet. Until it is, nothing takes
-the pre-restore snapshot or re-runs the diff afterwards for you.
+rows from a backup into the target database, in one transaction. Against prod
+it runs only from the restore workflow (§6.2), which also takes the
+pre-restore snapshot and re-runs the diff afterwards. Run by hand, it does
+neither.
 
 ```
 scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant-id> <preview.json> [--dry-run]
@@ -579,6 +570,161 @@ SELECT created_at, detail FROM audit_events
 WHERE action = 'tenant_restored' AND tenant_id = '<tenant-id>'
 ORDER BY created_at DESC LIMIT 5;
 ```
+
+### 6.2 Restoring for real: the restore workflow (N68d)
+
+Workflow _Tenant restore (writes to prod)_,
+`.github/workflows/restore-tenant.yml`. It runs `restore-tenant.sh` (§6.1)
+against prod, behind an approval, with the pre-restore snapshot as the undo
+point.
+
+**No real restore before N68f.** Until the preview page shows who regains or
+loses access and which tables will be emptied, only run it as a dry run.
+Files (avatars, logos) are not uploaded yet either: that is N68e, and so is
+the Supabase service-role key it needs, which is **not set up yet**.
+
+**Click path:**
+
+- System admin → Backups → _Restore previews_ → run a preview of the slot for
+  the tenant → open it and read it.
+- GitHub → Actions → _Tenant restore (writes to prod)_ → Run workflow, on
+  `main`.
+- Pick the same slot as the preview, paste the tenant id, type the tenant's
+  name exactly as in the app. Leave _Dry run_ ticked the first time.
+- The run waits for approval. Approve it, same as a prod deploy.
+- The dry run passes → run it again with _Dry run_ unticked.
+- When it is done, the Backups page shows the new preview: nothing left to
+  restore.
+
+**Approval.** The `tenant-restore` environment has the same reviewers as
+`production`: Frida or Eddo, one approval, and whoever started the run may
+approve it (N68 decision 11). The write credential, `RESTORE_DB_URL`, is a
+secret of that environment only, so no other workflow can reach it.
+
+**What the run does, in order:**
+
+1. Checks the stored preview: it is for this slot, and the slot's archive has
+   the same ETag as when the preview was made. How old the preview is does
+   not matter (N68 decision 15).
+2. Checks the typed name against the tenant's name in prod (read-only).
+3. Downloads the archive with `--if-match` on that ETag, so Azure refuses the
+   download if the weekly job replaced the slot in between, and restores it
+   into a throwaway local stack.
+4. Dumps all of prod (`scripts/ops/dump-prod-db.sh`) and uploads it as
+   `pre-restore-pending.tar.gz` in `db-snapshots`, with metadata `tenant`,
+   `source`, `runid`, `capturedat`, and checks its size. Skipped on a dry run.
+5. Runs `restore-tenant.sh`. On a dry run the transaction is rolled back.
+6. Only if the write committed: copies the pending file over
+   `pre-restore.tar.gz` (its metadata comes along, and the run checks that it
+   did), then deletes the pending file. This comes before step 7 on purpose:
+   once the write has committed, the undo point is saved even if the check
+   fails.
+7. Diffs the tenant again and stores that report as the tenant's new preview.
+8. Fails if a restore table still differs from the backup (see below).
+
+Steps 6-8 are skipped on a dry run.
+
+**It refuses, and writes nothing, when:**
+
+- there is no preview for the tenant, or it is for another slot → run a new
+  preview of this slot;
+- the archive changed since the preview (ETag), at the check or at the
+  download → "The backup changed since the preview. Run a new preview.";
+- `pre-restore` is picked and no restore has been made yet;
+- the typed name does not match prod;
+- `pre-restore-pending.tar.gz` exists: an earlier restore did not finish
+  cleanly (see _When a run fails_). Dry runs still run;
+- `restore-tenant.sh` refuses (§6.1, _It refuses_).
+
+**Undo.** Run a preview with slot `pre-restore`, then the restore with slot
+`pre-restore`. Only the latest restore can be undone: each successful restore
+overwrites the slot, an undo too (undoing again redoes). The slot and any
+leftover pending file are deleted after 28 days by an Azure lifecycle rule.
+
+**Nothing prod-derived goes to GitHub**, as with the preview: the tenant id
+and name are masked, the scripts' output goes to files, and on failure those
+are stored in the private `restore-errors` container as
+`error-<tenant-id>.txt` (§6, _When a run fails_). The error file also lists
+each step's outcome and the write's exit code.
+
+**When a run fails:**
+
+| Where it failed                                   | What is true                                                       | What to do                                                                                                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the write (checks, download, snapshot)     | Nothing written. The pending file is deleted.                      | Fix the cause, run again.                                                                                                                                 |
+| The write, exit 1 or 3                            | Nothing written. The pending file is deleted.                      | Read `error-<tenant-id>.txt`.                                                                                                                             |
+| The write, exit 4, or the run cancelled during it | The write may have committed. The pending file is kept.            | Look for the `tenant_restored` audit row with this run id (§6.1). Committed: save the undo point by hand (below). Not committed: delete the pending file. |
+| Saving the undo point, after a commit             | Restore committed. The pending file is kept: it is the undo point. | Save the undo point by hand (below).                                                                                                                      |
+| The check after the restore                       | Restore committed, undo point saved, new preview stored.           | See below.                                                                                                                                                |
+
+**"N restore table(s) still differ from the backup."** Expected when the
+preview listed users deleted since the backup: their rows are deleted or
+unlinked by each foreign key's `ON DELETE` rule (N68 decision 8). The same
+goes for rows pointing at a row that no longer exists (a distance whose stage
+is gone gets `stage_id` null). Otherwise, open the new preview and compare.
+
+**Saving the undo point by hand** (same connection string as §4c):
+
+```
+az storage blob copy start --connection-string "$BLOB_CONN_STR" \
+  --source-container db-snapshots --source-blob pre-restore-pending.tar.gz \
+  --destination-container db-snapshots --destination-blob pre-restore.tar.gz
+# Expect "success" and the run id of the restore:
+az storage blob show --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name pre-restore.tar.gz \
+  --query "[properties.copy.status, metadata.runid]" -o tsv
+az storage blob delete --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name pre-restore-pending.tar.gz
+```
+
+**What a dry run tests, and what it does not.** It tests every check, the
+`--if-match` download, the local restore and the whole transaction. It does
+not test the snapshot, its upload, the copy to `pre-restore.tar.gz` with its
+metadata, or the diff afterwards: those are skipped. The copy's metadata is
+tested by hand once, with a throwaway blob:
+
+```
+echo test > copytest.txt
+az storage blob upload --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name n68d-copytest-src.txt --file copytest.txt \
+  --metadata runid=123 capturedat=2026-12-18T00:00:00Z
+ETAG="$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name n68d-copytest-src.txt --query properties.etag -o tsv)"
+az storage blob copy start --connection-string "$BLOB_CONN_STR" \
+  --source-container db-snapshots --source-blob n68d-copytest-src.txt \
+  --source-if-match "$ETAG" \
+  --destination-container db-snapshots --destination-blob n68d-copytest-dst.txt
+# Expect runid 123 and capturedat, as on the source:
+az storage blob metadata show --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name n68d-copytest-dst.txt
+az storage blob delete --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name n68d-copytest-src.txt
+az storage blob delete --connection-string "$BLOB_CONN_STR" \
+  --container-name db-snapshots --name n68d-copytest-dst.txt
+rm copytest.txt
+```
+
+**Setup, by hand (not in the repo):**
+
+- [ ] GitHub environment `tenant-restore`, deployment branches: `main` only.
+- [ ] Required reviewers as on `production`: `fridisbredis` and
+      `eduardoOlguin`, one approval, "Prevent self-review" off.
+- [ ] Environment secret `RESTORE_DB_URL`: the prod database URL as the
+      `postgres` role (N68 decision 12), direct connection or session-mode
+      pooler, not transaction mode.
+- [ ] No copy of `PROD_BLOB_CONNECTION_STRING` in the environment: a job in an
+      environment also gets the repository's secrets. The repository's
+      `PROD_DB_URL` is used for the read-only checks, the snapshot and the
+      diff.
+- [ ] Not yet: the service-role key and `PROD_SUPABASE_URL`. They come with
+      N68e (file uploads).
+- [ ] Azure lifecycle rule on the snapshot storage account: prefixes
+      `db-snapshots/pre-restore.` and `db-snapshots/pre-restore-pending.`,
+      delete 28 days after last modification. Not the bare `pre-restore`: it
+      also matches manual dumps named `pre-restore-<date>_...` (§4).
+- [ ] The copy-metadata test above.
+- [ ] N68a (`tenant_restored` audit action) in prod before the first real
+      restore. Without it the write fails and rolls back (exit 3).
 
 ## 7. Known gaps
 

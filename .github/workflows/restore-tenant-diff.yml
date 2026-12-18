@@ -29,8 +29,8 @@ name: 'Tenant restore preview (read-only)'
 # on this runner's disk and is gone when the job ends. The report holds counts
 # and ids, never values (see diff-tenant.sh).
 #
-# Restoring for real is step 3 of N25 and is not built. See
-# docs/ops/backup-and-restore.md §6.
+# Restoring for real is .github/workflows/restore-tenant.yml (N68d), which
+# starts from this preview. See docs/ops/backup-and-restore.md §6.
 
 on:
   workflow_dispatch:
