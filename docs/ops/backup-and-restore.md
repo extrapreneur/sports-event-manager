@@ -25,7 +25,7 @@ would still have worked.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backup at least once per day        | **Met** — Supabase Pro, daily, automatic                                                                                                                                                                                                                                                         |
 | Kept 30 days                        | **Met for the database** — 7 days daily (Supabase) + 4 weekly slots (~28 days). **Partly met for Storage files**: the weekly slots carry them from ISO week 44; Supabase's daily backups never do (§7).                                                                                          |
-| System admin can restore one tenant | **Not met** — no UI, no per-tenant restore                                                                                                                                                                                                                                                       |
+| System admin can restore one tenant | **Not met** — the restore exists as a GitHub workflow (§6.2) but is dry run only until N68f (no in-app restore section yet), and restores no files until N68e                                                                                                                                    |
 | Restore has been tested             | **Partly** — snapshot path (Del 5, 2026-09-07) and weekly slot (Del 6, 2026-10-19) both rehearsed against a local stack, the latter finding a bug that made the restore script fail outright. The dashboard restore (§4) has been read through but never run: running it means overwriting prod. |
 
 Two layers, with deliberately different shapes:
@@ -403,11 +403,11 @@ used (`source`, the blob name, and `source_etag`, the blob's ETag when the previ
 Since N68b the report also holds what the restore itself needs, still ids and
 counts only (the one exception: role names, e.g. `tenant_admin`, which are not personal data): a fingerprint of the tenant's live rows per restore table (the
 restore refuses when live changed after the preview), which users regain or
-lose access and whose roles change (`user_roles`), and which users regain or lose an event (`official_events`), how many claim conflicts
+lose access and whose roles change (`user_roles`), and which users regain or lose an event (`official_events`), which participants regain or lose an event (`participants`, since N68d), how many claim conflicts
 come back, live columns the restore cannot fill (NOT NULL, no default, not in
 the backup), and per bucket how many files the restored rows refer to, how
 many of those are missing live and how many are missing from the archive.
-Reports stored before N68b still open, but a restore needs a new preview.
+Reports stored before N68d still open, but a restore needs a new preview.
 
 **What a restore does with each table** is decided in
 `supabase/tenant-restore-tables.txt`: `restore` (the tenant's rows become the
@@ -568,8 +568,13 @@ action `tenant_restored`, `actor_role` `system_admin`, the tenant as
 ```sql
 SELECT created_at, detail FROM audit_events
 WHERE action = 'tenant_restored' AND tenant_id = '<tenant-id>'
+  AND actor_user_id IS NULL AND detail->>'run_id' = '<run id>'
 ORDER BY created_at DESC LIMIT 5;
 ```
+
+Count only rows with `actor_user_id IS NULL`: the restore writes that, while
+a row inserted through the app carries the user's id while that user exists,
+so a tenant admin could forge one.
 
 ### 6.2 Restoring for real: the restore workflow (N68d)
 
@@ -582,6 +587,22 @@ point.
 loses access and which tables will be emptied, only run it as a dry run.
 Files (avatars, logos) are not uploaded yet either: that is N68e, and so is
 the Supabase service-role key it needs, which is **not set up yet**.
+
+#### Until N68f: the manual path
+
+If a single tenant needs recovering before N68f:
+
+1. Restore the backup into a **separate** Supabase project or a local stack,
+   not over prod. `scripts/ops/restore-prod-db.sh` is built for exactly this
+   and refuses to target prod.
+2. Extract that tenant's rows there, in a database nobody is using.
+3. Take a snapshot first (§4 step 2). Then write the rows back with SQL that
+   you apply by hand with psql. That SQL holds personal data (names, phone
+   numbers): never commit it, push it or put it in a PR — the repository is
+   public. Review it privately, apply it, then delete the file.
+
+This section is removed in N68f, together with the note on the Backups page
+that points to it.
 
 **Click path:**
 
@@ -628,8 +649,15 @@ Steps 6-8 are skipped on a dry run.
 
 - there is no preview for the tenant, or it is for another slot → run a new
   preview of this slot;
+- the stored preview is from an older version (made before N68d, so it lacks
+  what the restore needs): "The stored preview is from an older version. Run
+  a new preview." → run a new preview;
 - the archive changed since the preview (ETag), at the check or at the
-  download → "The backup changed since the preview. Run a new preview.";
+  download, with a different message at each step. At the check (_Check the
+  stored preview_): "The backup changed since the preview. Run a new
+  preview." At the download (`--if-match`): "Download refused or failed. If
+  the backup changed since the preview, run a new preview. Details:
+  container restore-errors.";
 - `pre-restore` is picked and no restore has been made yet;
 - the typed name does not match prod;
 - `pre-restore-pending.tar.gz` exists: an earlier restore did not finish
@@ -649,13 +677,14 @@ each step's outcome and the write's exit code.
 
 **When a run fails:**
 
-| Where it failed                                   | What is true                                                       | What to do                                                                                                                                                |
-| ------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Before the write (checks, download, snapshot)     | Nothing written. The pending file is deleted.                      | Fix the cause, run again.                                                                                                                                 |
-| The write, exit 1 or 3                            | Nothing written. The pending file is deleted.                      | Read `error-<tenant-id>.txt`.                                                                                                                             |
-| The write, exit 4, or the run cancelled during it | The write may have committed. The pending file is kept.            | Look for the `tenant_restored` audit row with this run id (§6.1). Committed: save the undo point by hand (below). Not committed: delete the pending file. |
-| Saving the undo point, after a commit             | Restore committed. The pending file is kept: it is the undo point. | Save the undo point by hand (below).                                                                                                                      |
-| The check after the restore                       | Restore committed, undo point saved, new preview stored.           | See below.                                                                                                                                                |
+| Where it failed                                      | What is true                                                                      | What to do                                                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the write (checks, download, snapshot)        | Nothing written. This run's pending file, if it uploaded one, is deleted.         | Fix the cause, run again.                                                                                                                                                               |
+| Refused: `pre-restore-pending.tar.gz` already exists | Nothing written. The pending file is kept: it may be an earlier run's undo point. | Investigate that run first (exit-4 row). Never delete it before checking.                                                                                                               |
+| The write, exit 1–3                                  | Nothing written. The pending file is deleted.                                     | Read `error-<tenant-id>.txt`.                                                                                                                                                           |
+| The write, exit 4, or the run cancelled during it    | The write may have committed. The pending file is kept.                           | Look for the `tenant_restored` audit row with this run id, `actor_user_id IS NULL` only (§6.1). Committed: save the undo point by hand (below). Not committed: delete the pending file. |
+| Saving the undo point, after a commit                | Restore committed. The pending file is kept: it is the undo point.                | Save the undo point by hand (below).                                                                                                                                                    |
+| The check after the restore                          | Restore committed, undo point saved, new preview stored.                          | See below.                                                                                                                                                                              |
 
 **"N restore table(s) still differ from the backup."** Expected when the
 preview listed users deleted since the backup: their rows are deleted or
@@ -723,8 +752,9 @@ rm copytest.txt
       delete 28 days after last modification. Not the bare `pre-restore`: it
       also matches manual dumps named `pre-restore-<date>_...` (§4).
 - [ ] The copy-metadata test above.
-- [ ] N68a (`tenant_restored` audit action) in prod before the first real
-      restore. Without it the write fails and rolls back (exit 3).
+- [ ] N68a (`tenant_restored` audit action) in prod before the first run,
+      dry runs included: the audit insert comes before the dry-run rollback.
+      Without it the run fails and rolls back (exit 3).
 
 ## 7. Known gaps
 
@@ -739,7 +769,8 @@ rm copytest.txt
   rehearsal on 2026-11-16 found two of four slots missing. It covers only
   the weekly slots. Supabase's daily backups are still unmonitored (see the
   last item).
-- **No per-tenant restore.** §6.
+- **Per-tenant restore is dry run only until N68f** and restores no files
+  until N68e. §6.2.
 - **Storage files are not in Supabase's own backups** — only in ours, and
   only from ISO week 44 onward. A Supabase scheduled backup (§4) contains the
   `storage.objects` metadata rows, never the files; restoring from the

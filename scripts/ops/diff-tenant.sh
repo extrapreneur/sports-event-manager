@@ -535,7 +535,7 @@ SELECT concat_ws(E'\n',
                                     jsonb_array_length(j -> 'access' -> 'event_lose'))
                         ELSE '' END,
                    CASE WHEN jsonb_typeof(j -> 'access' -> 'participant_event_regain') = 'array'
-                        THEN format('; %s participants regain an event, %s participants lose an event',
+                        THEN format('; participants: %s regain an event, %s lose an event',
                                     jsonb_array_length(j -> 'access' -> 'participant_event_regain'),
                                     jsonb_array_length(j -> 'access' -> 'participant_event_lose'))
                         ELSE '' END) END,

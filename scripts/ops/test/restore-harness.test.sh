@@ -250,6 +250,11 @@ check "access: the participant linked only in live is in participant_event_lose"
 check "access: participants stay out of event_regain / event_lose (officials only)" \
   "NOT (r -> 'access' -> 'event_regain') @> '[{\"user_id\": \"${PART_REGAIN_USER}\"}]'::jsonb
    AND NOT (r -> 'access' -> 'event_lose') @> '[{\"user_id\": \"${PART_LOSE_USER}\"}]'::jsonb"
+if grep -qF "participants: 1 regain an event, 1 lose an event" "${OUT}/report.md"; then
+  pass "report.md: the Access line counts the participants who regain and lose an event"
+else
+  fail "report.md: the Access line counts the participants who regain and lose an event"
+fi
 check "participants: would_change is 2 (the never-linked participant is unchanged)" \
   "$(tbl participants) ->> 'would_change' = '2'" participants
 check "official_events: would_add is 1" "$(tbl official_events) ->> 'would_add' = '1'" official_events

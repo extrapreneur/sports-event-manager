@@ -114,8 +114,13 @@ jobs:
         run: |
           blob_exists() {
             local E
-            E=$(az storage blob exists --connection-string "$BLOB_CONN_STR" \
-              --container-name "$1" --name "$2" --query exists --output tsv)
+            # A failed check must stop the step, not read as "absent": the
+            # pending-file guard would otherwise fail open.
+            if ! E=$(az storage blob exists --connection-string "$BLOB_CONN_STR" \
+              --container-name "$1" --name "$2" --query exists --output tsv); then
+              echo "::error::Could not check blob $1/$2. Nothing was written."
+              exit 1
+            fi
             [ "${E,,}" = "true" ]
           }
 
@@ -179,6 +184,20 @@ jobs:
           az storage blob download --connection-string "$BLOB_CONN_STR" \
             --container-name restore-previews --name "$PREVIEW_BLOB" \
             --file "$RUNNER_TEMP/preview.json" --no-progress --only-show-errors >/dev/null
+
+          # An older report lacks what the restore needs. Same rule as
+          # needsNewPreview in src/lib/backup/restore-previews.ts.
+          if ! jq -e '
+            ((.source // "") != "") and ((.source_etag // "") != "")
+            and has("access")
+            and (.access == null or (.access
+              | has("event_regain") and has("event_lose")
+                and has("participant_event_regain") and has("participant_event_lose")))
+            and has("claim_conflicts_returning") and has("blocking") and has("files")
+          ' "$RUNNER_TEMP/preview.json" >/dev/null; then
+            echo "::error::The stored preview is from an older version. Run a new preview."
+            exit 1
+          fi
 
           {
             echo "blob=${BLOB}"
@@ -291,12 +310,17 @@ jobs:
 
           # Pending until the write commits (N68 decision 13). capturedat is
           # what the preview and the Backups page show for the restore slot.
-          az storage blob upload --connection-string "$BLOB_CONN_STR" \
+          # No --overwrite: an existing pending file is an earlier run's
+          # possible undo point, and the upload must refuse it.
+          if ! az storage blob upload --connection-string "$BLOB_CONN_STR" \
             --container-name db-snapshots --name pre-restore-pending.tar.gz \
             --file "$ARCHIVE" --content-type application/gzip \
             --metadata "tenant=${TENANT_ID}" "source=${SOURCE}" "runid=${RUN_ID}" \
               "capturedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --overwrite --no-progress --only-show-errors >/dev/null
+            --no-progress --only-show-errors >/dev/null; then
+            echo "::error::Could not upload pre-restore-pending.tar.gz. If it already exists, an earlier restore did not finish cleanly: investigate that run first (docs/ops/backup-and-restore.md §6)."
+            exit 1
+          fi
           rm -f "$ARCHIVE"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
 
@@ -343,7 +367,7 @@ jobs:
               ;;
             1) echo "::error::Restore refused; nothing was written. The reason is stored privately: container restore-errors." ;;
             3) echo "::error::Unexpected error; nothing was written. Details: container restore-errors." ;;
-            4) echo "::error::Commit state unknown: the restore may have committed. Look for a tenant_restored audit row with run id ${RESTORE_RUN_ID}. pre-restore-pending.tar.gz is kept (docs/ops/backup-and-restore.md §6)." ;;
+            4) echo "::error::Commit state unknown: the restore may have committed. Count only tenant_restored audit rows with actor_user_id IS NULL and detail->>run_id equal to ${RESTORE_RUN_ID} (rows made through the app carry a user id and can be forged). pre-restore-pending.tar.gz is kept (docs/ops/backup-and-restore.md §6)." ;;
             *) echo "::error::restore-tenant.sh exited with ${CODE}; nothing was written. Details: container restore-errors." ;;
           esac
           exit "$CODE"
@@ -494,10 +518,13 @@ jobs:
           if [ "$SNAPSHOT_UPLOADED" = "true" ] && [ "$PROMOTED" != "true" ]; then
             case "${WRITE_OUTCOME}:${WRITE_CODE}" in
               :|skipped:|*:1|*:2|*:3)
-                az storage blob delete --connection-string "$BLOB_CONN_STR" \
+                if az storage blob delete --connection-string "$BLOB_CONN_STR" \
                   --container-name db-snapshots --name pre-restore-pending.tar.gz \
-                  --only-show-errors >/dev/null || true
-                echo "The write did not commit: pre-restore-pending.tar.gz deleted, pre-restore.tar.gz unchanged."
+                  --only-show-errors >/dev/null; then
+                  echo "The write did not commit: pre-restore-pending.tar.gz deleted, pre-restore.tar.gz unchanged."
+                else
+                  echo "::warning::The write did not commit, but pre-restore-pending.tar.gz could not be deleted. Delete it by hand before the next real run, or that run is refused by the pending guard."
+                fi
                 ;;
               *)
                 echo "::warning::The write may have committed: pre-restore-pending.tar.gz is kept as the undo point (docs/ops/backup-and-restore.md §6)."

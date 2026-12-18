@@ -121,8 +121,9 @@ export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>
 export type TableDiff = z.infer<typeof TableDiff>
 
 /**
- * True for a report stored before N68b: it lacks what the restore needs, so a
- * new preview must be run before restoring from it. Checked: source,
+ * True for a report stored before N68d (before the current report shape): it
+ * lacks what the restore needs, so a new preview must be run before restoring
+ * from it. Checked: source,
  * source_etag, access (and its event_regain / event_lose and, since N68d,
  * participant_event_regain / participant_event_lose),
  * claim_conflicts_returning, blocking and files.
