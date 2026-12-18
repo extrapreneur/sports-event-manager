@@ -125,9 +125,9 @@ echo "    Migration: ${MIGRATION_NUMBER}"
 echo "    Timestamp: ${TIMESTAMP}"
 echo "    Workdir:   ${WORKDIR}"
 
-supabase db dump --db-url "${DB_URL}" -f "${WORKDIR}/roles.sql" --role-only
-supabase db dump --db-url "${DB_URL}" -f "${WORKDIR}/schema.sql"
-supabase db dump --db-url "${DB_URL}" -f "${WORKDIR}/data.sql" --use-copy --data-only
+# The three dump calls live in dump-prod-db.sh, shared with the tenant
+# restore workflow (N68d). The URL goes in through the environment only.
+DB_URL="${DB_URL}" "$(dirname "$0")/dump-prod-db.sh" "${WORKDIR}"
 
 echo "==> Compressing dump..."
 ARCHIVE_NAME="${SNAPSHOT_PREFIX}.tar.gz"

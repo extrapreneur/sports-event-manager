@@ -76,6 +76,9 @@ function n68bReport(overrides: Record<string, unknown> = {}) {
       ],
       event_regain: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
       event_lose: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+      // Swapped users, so a mix-up with event_regain / event_lose shows.
+      participant_event_regain: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+      participant_event_lose: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
     },
     claim_conflicts_returning: 2,
     blocking: [{ table: 'events', columns: 'needed_a needed_b' }],
@@ -221,6 +224,8 @@ describe('readRestorePreview', () => {
       ],
       event_regain: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
       event_lose: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+      participant_event_regain: [{ user_id: USER_LOSE, event_id: EVENT_ID }],
+      participant_event_lose: [{ user_id: USER_REGAIN, event_id: EVENT_ID }],
     })
     expect(r.source_etag).toBe('0x8DE1A2B3C4D5E6F')
     expect(r.claim_conflicts_returning).toBe(2)
@@ -245,7 +250,7 @@ describe('readRestorePreview', () => {
     }
   )
 
-  it.each(['event_regain', 'event_lose'])(
+  it.each(['event_regain', 'event_lose', 'participant_event_regain', 'participant_event_lose'])(
     'needs a new preview when access.%s is missing',
     async (field) => {
       const full = n68bReport()
@@ -271,9 +276,17 @@ describe('readRestorePreview', () => {
     expect(needsNewPreview(result.report)).toBe(true)
   })
 
-  it('keeps null event_regain and event_lose and does not need a new preview', async () => {
+  it('keeps null event and participant access lists and does not need a new preview', async () => {
     const full = n68bReport()
-    const nulls = n68bReport({ access: { ...full.access, event_regain: null, event_lose: null } })
+    const nulls = n68bReport({
+      access: {
+        ...full.access,
+        event_regain: null,
+        event_lose: null,
+        participant_event_regain: null,
+        participant_event_lose: null,
+      },
+    })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(nulls)))
 
     const result = await readRestorePreview(TENANT)
@@ -282,6 +295,8 @@ describe('readRestorePreview', () => {
     if (result.status !== 'ok') return
     expect(result.report.access?.event_regain).toBeNull()
     expect(result.report.access?.event_lose).toBeNull()
+    expect(result.report.access?.participant_event_regain).toBeNull()
+    expect(result.report.access?.participant_event_lose).toBeNull()
     expect(needsNewPreview(result.report)).toBe(false)
   })
 

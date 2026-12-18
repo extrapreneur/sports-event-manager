@@ -71,6 +71,11 @@ const AccessChanges = z.object({
   // was not compared.
   event_regain: z.array(EventAccess).nullable().optional(),
   event_lose: z.array(EventAccess).nullable().optional(),
+  // N68d: the (user, event) pairs from participants.user_id, which is how a
+  // participant reads an event. Apart from event_regain / event_lose because
+  // the page words them differently. null when participants was not compared.
+  participant_event_regain: z.array(EventAccess).nullable().optional(),
+  participant_event_lose: z.array(EventAccess).nullable().optional(),
 })
 
 const FileCheck = z.object({
@@ -116,9 +121,11 @@ export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>
 export type TableDiff = z.infer<typeof TableDiff>
 
 /**
- * True for a report stored before N68b: it lacks what the restore needs, so a
- * new preview must be run before restoring from it. Checked: source,
- * source_etag, access (and its event_regain / event_lose),
+ * True for a report stored before N68d (before the current report shape): it
+ * lacks what the restore needs, so a new preview must be run before restoring
+ * from it. Checked: source,
+ * source_etag, access (and its event_regain / event_lose and, since N68d,
+ * participant_event_regain / participant_event_lose),
  * claim_conflicts_returning, blocking and files.
  */
 export function needsNewPreview(report: RestorePreviewReport): boolean {
@@ -127,7 +134,10 @@ export function needsNewPreview(report: RestorePreviewReport): boolean {
     !report.source_etag ||
     report.access === undefined ||
     (report.access !== null &&
-      (report.access.event_regain === undefined || report.access.event_lose === undefined)) ||
+      (report.access.event_regain === undefined ||
+        report.access.event_lose === undefined ||
+        report.access.participant_event_regain === undefined ||
+        report.access.participant_event_lose === undefined)) ||
     report.claim_conflicts_returning === undefined ||
     report.blocking === undefined ||
     report.files === undefined

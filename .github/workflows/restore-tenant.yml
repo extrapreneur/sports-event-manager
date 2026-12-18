@@ -1,0 +1,572 @@
+name: 'Tenant restore (writes to prod)'
+
+# N68d. Restores ONE tenant in live prod from a backup slot: the tenant's
+# restore tables get the backup's rows (scripts/ops/restore-tenant.sh, N68c).
+# See docs/ops/backup-and-restore.md §6 and
+# docs/plans/n68-tenant-restore-write-plan.md §N68d.
+#
+# Start it only from a stored preview (restore-tenant-diff.yml) of the same
+# slot and tenant. The run refuses when the preview is for another slot, or
+# when the slot's archive changed since the preview (its ETag).
+#
+#   1. Checks the stored preview and the typed tenant name (prod, read-only).
+#   2. Downloads the slot, only if its ETag is still the preview's, and
+#      restores it into a throwaway local Supabase stack on this runner.
+#   3. Dumps all of prod as pre-restore-pending.tar.gz: the undo point.
+#   4. Runs restore-tenant.sh against prod: one transaction, which refuses if
+#      live changed since the preview.
+#   5. Only if the write committed: copies the pending file over
+#      pre-restore.tar.gz (the restore slot, N68 decision 13) and deletes it.
+#   6. Diffs the tenant again, stores that as the new preview, and fails if a
+#      restore table still differs from the backup.
+#
+# dry_run (the default): steps 1, 2 and 4, with the transaction rolled back.
+# No snapshot, no promote, no new preview.
+#
+# Runs in the `tenant-restore` environment: a reviewer approves before the
+# job starts (same reviewers as `production`), and the write credential,
+# RESTORE_DB_URL, is a secret of that environment only.
+#
+# THIS REPO IS PUBLIC, and so are its Actions runs. Nothing prod-derived goes
+# to the log, the summary or an artifact: the tenant id and name are masked,
+# script output goes to files, and on failure those files are stored in the
+# private restore-errors container (last step, B54), as in the preview.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Slot to restore from: a weekly slot, or pre-restore to undo the last restore. Must be the slot of the stored preview.'
+        required: true
+        type: choice
+        options: ['0', '1', '2', '3', 'pre-restore']
+      tenant_id:
+        description: 'Tenant id (uuid)'
+        required: true
+        type: string
+      tenant_name:
+        description: "The tenant's name, typed exactly as in the app (confirmation)"
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: run every check and the whole transaction, then roll back'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# The same group as the preview: a preview and a restore never run together,
+# and neither do two restores.
+concurrency:
+  group: restore-tenant-diff
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Restore a tenant from slot ${{ inputs.source }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    runs-on: ubuntu-latest
+    environment: tenant-restore
+    timeout-minutes: 60
+    steps:
+      - name: Check inputs
+        run: |
+          # Read from the event file, not through env: or an expression:
+          # GitHub prints a step's env and script into the (public) log
+          # before the step runs, which would show the values before the
+          # masks below exist. Every later step's env is masked.
+          TENANT_ID=$(jq -r '.inputs.tenant_id' "$GITHUB_EVENT_PATH")
+          TENANT_NAME=$(jq -r '.inputs.tenant_name' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::${TENANT_ID}"
+          [ -n "$TENANT_NAME" ] && echo "::add-mask::${TENANT_NAME}"
+          # Interpolated into SQL by the scripts, which check it too.
+          if ! [[ "$TENANT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+            echo "::error::tenant_id must be a lowercase uuid"
+            exit 1
+          fi
+          if [ -z "$TENANT_NAME" ]; then
+            echo "::error::tenant_name is empty"
+            exit 1
+          fi
+          # The environment allows main only; this is the second guard.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on main."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          # Same pin as quality.yml and weekly-db-backup.yml.
+          version: 2.116.0
+
+      - name: Check the stored preview
+        id: preview
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          SLOT: ${{ inputs.source }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          blob_exists() {
+            local E
+            # A failed check must stop the step, not read as "absent": the
+            # pending-file guard would otherwise fail open.
+            if ! E=$(az storage blob exists --connection-string "$BLOB_CONN_STR" \
+              --container-name "$1" --name "$2" --query exists --output tsv); then
+              echo "::error::Could not check blob $1/$2. Nothing was written."
+              exit 1
+            fi
+            [ "${E,,}" = "true" ]
+          }
+
+          if [ "$SLOT" = "pre-restore" ]; then
+            BLOB="pre-restore.tar.gz"
+            # Written only by a successful restore, so missing until the first.
+            if ! blob_exists db-snapshots "$BLOB"; then
+              echo "::error::No restore has been made yet, so there is nothing to undo."
+              exit 1
+            fi
+            CAPTURED=$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots --name "$BLOB" \
+              --query "metadata.capturedat || properties.lastModified" --output tsv)
+            WEEK=""
+            LABEL="pre-restore (captured ${CAPTURED:-?})"
+          else
+            BLOB="weekly-slot-${SLOT}.tar.gz"
+            META=$(az storage blob metadata show --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots --name "$BLOB" \
+              --query "[isoweek, capturedat]" --output tsv | paste -sd' ' -)
+            read -r WEEK CAPTURED <<<"$META"
+            LABEL="${SLOT} (ISO week ${WEEK:-?}, captured ${CAPTURED:-?})"
+          fi
+
+          # A pending file left behind means an earlier write's commit state
+          # was unknown (exit 4) or its promote failed: it may be the only
+          # undo point of a committed restore. A new snapshot would overwrite
+          # it. A dry run never writes it, so a dry run may go on.
+          if [ "$DRY_RUN" != "true" ] && blob_exists db-snapshots pre-restore-pending.tar.gz; then
+            echo "::error::pre-restore-pending.tar.gz exists: an earlier restore did not finish cleanly. Resolve it first (docs/ops/backup-and-restore.md §6)."
+            exit 1
+          fi
+
+          PREVIEW_BLOB="preview-${TENANT_ID}.json"
+          if ! blob_exists restore-previews "$PREVIEW_BLOB"; then
+            echo "::error::No preview for this tenant. Run the preview (restore-tenant-diff.yml) of this slot first."
+            exit 1
+          fi
+          PMETA=$(az storage blob metadata show --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-previews --name "$PREVIEW_BLOB" \
+            --query "[source, sourceetag]" --output tsv | paste -sd' ' -)
+          read -r P_SOURCE P_ETAG <<<"$PMETA"
+          if [ "$P_SOURCE" != "$BLOB" ]; then
+            echo "::error::The stored preview is for another slot. Run a new preview of this slot."
+            exit 1
+          fi
+
+          # The archive's ETag now. Quotes stripped, as the preview stored it.
+          ETAG=$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name "$BLOB" \
+            --query properties.etag --output tsv | tr -d '"')
+          [ -n "$ETAG" ] || { echo "::error::Could not read the archive's ETag"; exit 1; }
+          # An empty stored ETag is a preview from before N68b: refuse too.
+          if [ -z "$P_ETAG" ] || [ "$P_ETAG" != "$ETAG" ]; then
+            echo "::error::The backup changed since the preview. Run a new preview."
+            exit 1
+          fi
+
+          # The report itself: restore-tenant.sh checks live against its
+          # fingerprints. It holds ids and counts, so it stays on this runner.
+          az storage blob download --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-previews --name "$PREVIEW_BLOB" \
+            --file "$RUNNER_TEMP/preview.json" --no-progress --only-show-errors >/dev/null
+
+          # An older report lacks what the restore needs. Same rule as
+          # needsNewPreview in src/lib/backup/restore-previews.ts.
+          if ! jq -e '
+            ((.source // "") != "") and ((.source_etag // "") != "")
+            and has("access")
+            and (.access == null or (.access
+              | has("event_regain") and has("event_lose")
+                and has("participant_event_regain") and has("participant_event_lose")))
+            and has("claim_conflicts_returning") and has("blocking") and has("files")
+          ' "$RUNNER_TEMP/preview.json" >/dev/null; then
+            echo "::error::The stored preview is from an older version. Run a new preview."
+            exit 1
+          fi
+
+          {
+            echo "blob=${BLOB}"
+            echo "etag=${ETAG}"
+            echo "label=${LABEL}"
+            echo "week=${WEEK}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Preview matches slot ${LABEL}."
+
+      - name: Check the typed name against prod (read-only)
+        id: name
+        env:
+          LIVE_DB_URL: ${{ secrets.PROD_DB_URL }}
+          # Only checked for presence here, before the snapshot: a missing
+          # write secret must not fail the run after a snapshot was uploaded.
+          TARGET_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          TENANT_NAME: ${{ inputs.tenant_name }}
+        run: |
+          [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
+          [ -n "$TARGET_DB_URL" ] || { echo "::error::RESTORE_DB_URL is not set on the tenant-restore environment"; exit 1; }
+          # READ ONLY: Postgres itself refuses a write here.
+          if ! LIVE_NAME=$(psql "$LIVE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -v tid="$TENANT_ID" \
+            2>"$RUNNER_TEMP/name-stderr.txt" <<'SQL'
+          BEGIN READ ONLY;
+          SELECT name FROM public.tenants WHERE id = :'tid';
+          COMMIT;
+          SQL
+          ); then
+            echo "::error::Could not read the tenant from prod. Details are stored privately: container restore-errors, blob error-<tenant-id>.txt."
+            exit 1
+          fi
+          if [ -z "$LIVE_NAME" ]; then
+            echo "::error::No tenant with this id in prod."
+            exit 1
+          fi
+          # Exact match, so a restore is never started on a near miss.
+          if [ "$LIVE_NAME" != "$TENANT_NAME" ]; then
+            echo "::error::The typed name does not match the tenant's name in prod."
+            exit 1
+          fi
+          echo "Tenant name confirmed."
+
+      - name: Start a throwaway local Supabase stack
+        env:
+          # config.toml reads the Twilio token through env(); its value is
+          # irrelevant here (see quality.yml).
+          SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN: dummy
+        run: supabase start
+
+      - name: Download the slot and restore it into the local stack
+        id: restore
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          RESTORE_CONFIRM: restore
+          BLOB: ${{ steps.preview.outputs.blob }}
+          ETAG: ${{ steps.preview.outputs.etag }}
+        run: |
+          # Only if the archive is still the one the preview saw: the ETag
+          # check above and this download are two calls, and the weekly job
+          # could replace the slot in between. Azure refuses the download
+          # (ConditionNotMet) when the ETag differs. The header takes the
+          # ETag quoted, as Azure returns it.
+          if ! az storage blob download --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name "$BLOB" \
+            --file "$RUNNER_TEMP/source.tar.gz" \
+            --if-match "\"${ETAG}\"" \
+            --no-progress --only-show-errors >/dev/null 2>"$RUNNER_TEMP/download-stderr.txt"; then
+            echo "::error::Download refused or failed. If the backup changed since the preview, run a new preview. Details: container restore-errors."
+            exit 1
+          fi
+          # From here on the run uses this copy, so the promote below may
+          # overwrite pre-restore.tar.gz even when it is the source (an undo).
+          # Output stays out of the log, as in the preview (B54).
+          if ! LOCAL_ARCHIVE_PATH="$RUNNER_TEMP/source.tar.gz" scripts/ops/restore-prod-db.sh "$BLOB" \
+            "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            >/dev/null 2>"$RUNNER_TEMP/restore-stderr.txt"; then
+            echo "::error::Restore into the local stack failed. Details: container restore-errors."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/source.tar.gz"
+
+      - name: Take the pre-restore snapshot of prod
+        id: snapshot
+        if: ${{ !inputs.dry_run }}
+        env:
+          DB_URL: ${{ secrets.PROD_DB_URL }}
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          SOURCE: ${{ steps.preview.outputs.blob }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # The whole database, the same three files as a weekly slot, so an
+          # undo is the same restore with pre-restore as its source.
+          SNAP="$RUNNER_TEMP/snapshot"
+          mkdir -p "$SNAP"
+          if ! scripts/ops/dump-prod-db.sh "$SNAP" >/dev/null 2>"$RUNNER_TEMP/snapshot-stderr.txt"; then
+            echo "::error::The pre-restore snapshot failed; nothing was written to prod. Details: container restore-errors."
+            exit 1
+          fi
+          for f in roles.sql schema.sql data.sql; do
+            if [ ! -s "$SNAP/$f" ]; then
+              echo "::error::The snapshot's $f is empty; nothing was written to prod."
+              exit 1
+            fi
+          done
+          ARCHIVE="$RUNNER_TEMP/pre-restore-pending.tar.gz"
+          tar -czf "$ARCHIVE" -C "$SNAP" roles.sql schema.sql data.sql
+          rm -rf "$SNAP"
+
+          # Pending until the write commits (N68 decision 13). capturedat is
+          # what the preview and the Backups page show for the restore slot.
+          # No --overwrite: an existing pending file is an earlier run's
+          # possible undo point, and the upload must refuse it.
+          if ! az storage blob upload --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name pre-restore-pending.tar.gz \
+            --file "$ARCHIVE" --content-type application/gzip \
+            --metadata "tenant=${TENANT_ID}" "source=${SOURCE}" "runid=${RUN_ID}" \
+              "capturedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --no-progress --only-show-errors >/dev/null; then
+            echo "::error::Could not upload pre-restore-pending.tar.gz. If it already exists, an earlier restore did not finish cleanly: investigate that run first (docs/ops/backup-and-restore.md §6)."
+            exit 1
+          fi
+          rm -f "$ARCHIVE"
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
+
+          # Same floor as the weekly backup: catches an empty or truncated
+          # archive. The size itself stays out of the log.
+          read -r SIZE PENDING_ETAG <<<"$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name pre-restore-pending.tar.gz \
+            --query "[properties.contentLength, properties.etag]" --output tsv | tr -d '"' | paste -sd' ' -)"
+          if [ "${SIZE:-0}" -lt 1024 ]; then
+            echo "::error::The pre-restore snapshot is too small to be a real dump; nothing was written to prod."
+            exit 1
+          fi
+          echo "pending_etag=${PENDING_ETAG}" >> "$GITHUB_OUTPUT"
+          echo "Pre-restore snapshot stored as pre-restore-pending.tar.gz."
+
+      - name: Restore the tenant in prod
+        id: write
+        env:
+          TARGET_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          RESTORE_SOURCE: ${{ steps.preview.outputs.blob }}
+          RESTORE_RUN_ID: ${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=()
+          [ "$DRY_RUN" = "true" ] && ARGS+=(--dry-run)
+          # stdout holds row counts, stderr names tables: both prod-derived,
+          # both kept off the log.
+          set +e
+          scripts/ops/restore-tenant.sh \
+            "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            "$TARGET_DB_URL" "$TENANT_ID" "$RUNNER_TEMP/preview.json" "${ARGS[@]}" \
+            >"$RUNNER_TEMP/write-stdout.txt" 2>"$RUNNER_TEMP/write-stderr.txt"
+          CODE=$?
+          set -e
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          case "$CODE" in
+            0)
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "Dry run passed. The transaction was rolled back; nothing was written."
+              else
+                echo "Restore committed."
+              fi
+              ;;
+            1) echo "::error::Restore refused; nothing was written. The reason is stored privately: container restore-errors." ;;
+            3) echo "::error::Unexpected error; nothing was written. Details: container restore-errors." ;;
+            4) echo "::error::Commit state unknown: the restore may have committed. Count only tenant_restored audit rows with actor_user_id IS NULL and detail->>run_id equal to ${RESTORE_RUN_ID} (rows made through the app carry a user id and can be forged). pre-restore-pending.tar.gz is kept (docs/ops/backup-and-restore.md §6)." ;;
+            *) echo "::error::restore-tenant.sh exited with ${CODE}; nothing was written. Details: container restore-errors." ;;
+          esac
+          exit "$CODE"
+
+      - name: Save the undo point
+        id: promote
+        if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' }}
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          PENDING_ETAG: ${{ steps.snapshot.outputs.pending_etag }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # Right after the commit and before the diff below, so the undo
+          # point is saved even if that check fails. No --metadata: Azure then
+          # copies the source's metadata. --source-if-match: copy the file
+          # this run uploaded, nothing else.
+          az storage blob copy start --connection-string "$BLOB_CONN_STR" \
+            --source-container db-snapshots --source-blob pre-restore-pending.tar.gz \
+            --source-if-match "\"${PENDING_ETAG}\"" \
+            --destination-container db-snapshots --destination-blob pre-restore.tar.gz \
+            --only-show-errors >/dev/null
+          # A copy inside one account is usually done at once, but the API is
+          # asynchronous: wait for it.
+          STATUS=""
+          for _ in $(seq 1 60); do
+            STATUS=$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+              --container-name db-snapshots --name pre-restore.tar.gz \
+              --query properties.copy.status --output tsv)
+            [ "$STATUS" = "pending" ] || break
+            sleep 5
+          done
+          if [ "$STATUS" != "success" ]; then
+            echo "::error::Copying the undo point to pre-restore.tar.gz did not succeed (${STATUS:-no status}). The restore committed; pre-restore-pending.tar.gz is kept and is the undo point."
+            exit 1
+          fi
+          # The metadata must have come along: the preview reads capturedat.
+          COPIED_RUN=$(az storage blob metadata show --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name pre-restore.tar.gz \
+            --query runid --output tsv)
+          if [ "$COPIED_RUN" != "$RUN_ID" ]; then
+            echo "::error::pre-restore.tar.gz was copied without this run's metadata. The restore committed; pre-restore-pending.tar.gz is kept."
+            exit 1
+          fi
+          az storage blob delete --connection-string "$BLOB_CONN_STR" \
+            --container-name db-snapshots --name pre-restore-pending.tar.gz \
+            --only-show-errors >/dev/null
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+          echo "Undo point saved as pre-restore.tar.gz."
+
+      - name: Diff the tenant against prod again (read-only)
+        id: rediff
+        if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' && !cancelled() }}
+        env:
+          LIVE_DB_URL: ${{ secrets.PROD_DB_URL }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          DIFF_SLOT: ${{ steps.preview.outputs.label }}
+          DIFF_SOURCE: ${{ steps.preview.outputs.blob }}
+          DIFF_SOURCE_ETAG: ${{ steps.preview.outputs.etag }}
+        run: |
+          DIFF_STORAGE_DIR=$(find . -maxdepth 1 -type d -name 'restored-storage-*' | head -n1)
+          export DIFF_STORAGE_DIR
+          if ! scripts/ops/diff-tenant.sh \
+            "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            "$LIVE_DB_URL" "$TENANT_ID" report \
+            >/dev/null 2>"$RUNNER_TEMP/diff-stderr.txt"; then
+            echo "::error::The diff after the restore failed. The restore committed. Details: container restore-errors."
+            exit 1
+          fi
+          # Restore tables (not keep-live) that still differ from the backup.
+          STILL=$(jq '[.tables[] | select(.keep_live | not)
+                       | select(.would_add + .would_remove + .would_change > 0)] | length' report/report.json)
+          echo "still=${STILL}" >> "$GITHUB_OUTPUT"
+
+      - name: Delete the archive's Storage files
+        if: always()
+        run: |
+          # Prod files (avatars, logos) and the downloaded archive.
+          rm -rf restored-storage-* "$RUNNER_TEMP/source.tar.gz"
+
+      - name: Store the new report where the Backups page reads it
+        if: ${{ !cancelled() && steps.rediff.outcome == 'success' }}
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          SLOT: ${{ inputs.source }}
+          WEEK: ${{ steps.preview.outputs.week }}
+          SOURCE: ${{ steps.preview.outputs.blob }}
+          SOURCE_ETAG: ${{ steps.preview.outputs.etag }}
+        run: |
+          # Replaces the preview: the old one described live before the
+          # restore, and its fingerprints no longer match live.
+          az storage blob upload --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-previews \
+            --name "preview-${TENANT_ID}.json" \
+            --file report/report.json \
+            --content-type application/json \
+            --overwrite --only-show-errors >/dev/null
+          az storage blob metadata update --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-previews \
+            --name "preview-${TENANT_ID}.json" \
+            --metadata "source=${SOURCE}" "sourceetag=${SOURCE_ETAG}" "slot=${SLOT}" "isoweek=${WEEK}" "generatedat=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --only-show-errors >/dev/null
+          rm -rf report
+
+      - name: Check that the tenant now matches the backup
+        if: ${{ !cancelled() && steps.rediff.outcome == 'success' }}
+        env:
+          STILL: ${{ steps.rediff.outputs.still }}
+        run: |
+          if [ "${STILL:-0}" -gt 0 ]; then
+            echo "::error::The restore committed and the undo point is saved, but ${STILL} restore table(s) still differ from the backup. Expected when the preview listed users deleted since the backup (their rows are removed or unlinked) or rows pointing at a row that no longer exists. Otherwise compare the new preview on System admin → Backups."
+            exit 1
+          fi
+          echo "Every restore table matches the backup."
+
+      - name: Summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run passed; nothing was written." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Restore done. The new preview is on System admin → Backups." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Store error details privately and clean up
+        if: failure() || cancelled()
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          RUN_ID: ${{ github.run_id }}
+          PREVIEW_OUTCOME: ${{ steps.preview.outcome }}
+          NAME_OUTCOME: ${{ steps.name.outcome }}
+          RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+          SNAPSHOT_OUTCOME: ${{ steps.snapshot.outcome }}
+          SNAPSHOT_UPLOADED: ${{ steps.snapshot.outputs.uploaded }}
+          WRITE_OUTCOME: ${{ steps.write.outcome }}
+          WRITE_CODE: ${{ steps.write.outputs.code }}
+          PROMOTE_OUTCOME: ${{ steps.promote.outcome }}
+          PROMOTED: ${{ steps.promote.outputs.promoted }}
+          REDIFF_OUTCOME: ${{ steps.rediff.outcome }}
+          STILL: ${{ steps.rediff.outputs.still }}
+        run: |
+          # The pending snapshot goes only when the write certainly did not
+          # commit: it never started, or it exited 1-3. Exit 0 with a failed
+          # promote, exit 4, or a write step cancelled mid-run may have
+          # committed: then the pending file is the undo point and stays.
+          if [ "$SNAPSHOT_UPLOADED" = "true" ] && [ "$PROMOTED" != "true" ]; then
+            case "${WRITE_OUTCOME}:${WRITE_CODE}" in
+              :|skipped:|*:1|*:2|*:3)
+                if az storage blob delete --connection-string "$BLOB_CONN_STR" \
+                  --container-name db-snapshots --name pre-restore-pending.tar.gz \
+                  --only-show-errors >/dev/null; then
+                  echo "The write did not commit: pre-restore-pending.tar.gz deleted, pre-restore.tar.gz unchanged."
+                else
+                  echo "::warning::The write did not commit, but pre-restore-pending.tar.gz could not be deleted. Delete it by hand before the next real run, or that run is refused by the pending guard."
+                fi
+                ;;
+              *)
+                echo "::warning::The write may have committed: pre-restore-pending.tar.gz is kept as the undo point (docs/ops/backup-and-restore.md §6)."
+                ;;
+            esac
+          fi
+
+          # Script output can quote prod rows and user uuids, so it never goes
+          # to this log, and not to restore-previews either (the app's SAS
+          # reads that container). It goes to restore-errors as
+          # error-<tenant-id>.txt, replacing any stale one.
+          OUT="$RUNNER_TEMP/error.txt"
+          {
+            echo "workflow: restore-tenant.yml"
+            echo "run: ${RUN_ID}"
+            echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "preview check: ${PREVIEW_OUTCOME:-not run}"
+            echo "name check: ${NAME_OUTCOME:-not run}"
+            echo "local restore: ${RESTORE_OUTCOME:-not run}"
+            echo "snapshot: ${SNAPSHOT_OUTCOME:-not run}"
+            echo "write: ${WRITE_OUTCOME:-not run} (exit ${WRITE_CODE:-none})"
+            echo "promote: ${PROMOTE_OUTCOME:-not run}"
+            echo "diff after: ${REDIFF_OUTCOME:-not run} (tables still differing: ${STILL:-n/a})"
+            echo
+          } >"$OUT"
+          CAPTURED=0
+          for STEP in name download restore snapshot write-stdout write-stderr diff; do
+            F="$RUNNER_TEMP/${STEP}-stderr.txt"
+            case "$STEP" in write-*) F="$RUNNER_TEMP/${STEP}.txt" ;; esac
+            [ -s "$F" ] || continue
+            CAPTURED=1
+            { echo "== ${STEP}"; cat "$F"; echo; } >>"$OUT"
+          done
+          if [ "$CAPTURED" -eq 0 ]; then
+            echo "no script output captured, see the run log" >>"$OUT"
+          fi
+          az storage container create --connection-string "$BLOB_CONN_STR" \
+            --name restore-errors --public-access off --only-show-errors >/dev/null
+          az storage blob upload --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-errors \
+            --name "error-${TENANT_ID}.txt" \
+            --file "$OUT" \
+            --content-type text/plain \
+            --overwrite --only-show-errors >/dev/null
+          echo "Error details stored in the private restore-errors container."
