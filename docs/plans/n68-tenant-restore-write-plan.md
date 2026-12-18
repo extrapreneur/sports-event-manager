@@ -319,7 +319,10 @@ every foreign key, column defaults and identity/generated columns, and the
   - Added in the build: a lock the restore cannot get → exit 3, nothing written; the
     connection dropped while the restore waits on a lock → exit 4 and the "connection
     lost" message (a drop exactly at the `COMMIT` cannot be timed in a test); a rerun
-    with the same preview after a commit → refused; the audit row's fields.
+    with the same preview after a commit → refused; the audit row's fields; a prod
+    target without `RESTORE_RUN_ID`, with a non-digit one, or without `RESTORE_SOURCE` →
+    refused before connecting; a `RESTORE_SOURCE` that is not the preview's source →
+    refused, nothing written; a target that cannot be reached → exit 3.
   - In `scripts/ops/test/restore-tenant.test.sh`, run with `npm run test:restore-tenant`.
 - **Depends on:** N68b. Branch `feat/N68c-write-script` from N68b's branch until N68b
   merges, then rebase on main.

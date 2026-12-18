@@ -25,7 +25,8 @@
 #      - a restore table missing from the backup: tenant A's rows gone, B's kept
 #      - one audit row with the right fields
 #   8. a rerun with the same preview: refused (exit 1), no second audit row
-#   9. a prod target without RESTORE_RUN_ID: refused (exit 1) before connecting
+#   9. a prod target without RESTORE_RUN_ID, with a non-digit one, or without
+#      RESTORE_SOURCE: refused (exit 1) before connecting
 #  10. RESTORE_SOURCE that is not the preview's source: refused (exit 1), nothing written
 #  11. a target that cannot be reached: unexpected failure (exit 3)
 #
@@ -34,6 +35,10 @@
 # ==============================================================================
 
 set -euo pipefail
+
+# The script reads these from the environment. Clear them so a value left in
+# the caller's shell can never change a case, or let case 9 reach prod.
+unset RESTORE_SOURCE RESTORE_RUN_ID
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "${DIR}/../../.." && pwd)"
@@ -366,14 +371,23 @@ check "rerun: exit 1 (live changed since the preview: the restore itself)" "${RC
 check_out "rerun: says why" "${OUT}/8.out" "live changed since the preview"
 check "rerun: still one audit row" "$(audits)" "1"
 
-echo "==> 9. A prod target without RESTORE_RUN_ID"
-# Refused before any connection: the fake prod host never has to resolve.
+echo "==> 9. A prod target without the workflow's RESTORE_RUN_ID / RESTORE_SOURCE"
+# Refused before any connection. PROD_URL is the real prod host (the script's
+# PROD_REF) with a bogus password: the guard must stop the run before it connects.
 PROD_REF="$(grep -m1 '^PROD_REF=' "${RESTORE}" | cut -d'"' -f2)"
 PROD_URL="postgresql://postgres:x@db.${PROD_REF}.supabase.co:5432/postgres"
 RC=0
-RESTORE_SOURCE=weekly-slot-0.tar.gz   "${RESTORE}" "${BACKUP_DB_URL}" "${PROD_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/9.out" 2>&1 || RC=$?
+RESTORE_SOURCE=weekly-slot-0.tar.gz "${RESTORE}" "${BACKUP_DB_URL}" "${PROD_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/9.out" 2>&1 || RC=$?
 check "prod without run id: exit 1" "${RC}" "1"
 check_out "prod without run id: says why" "${OUT}/9.out" "REFUSED: a restore on prod needs RESTORE_RUN_ID"
+RC=0
+RESTORE_RUN_ID=123 "${RESTORE}" "${BACKUP_DB_URL}" "${PROD_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/9b.out" 2>&1 || RC=$?
+check "prod without source: exit 1" "${RC}" "1"
+check_out "prod without source: says why" "${OUT}/9b.out" "REFUSED: a restore on prod needs RESTORE_SOURCE"
+RC=0
+RESTORE_RUN_ID=abc RESTORE_SOURCE=weekly-slot-0.tar.gz "${RESTORE}" "${BACKUP_DB_URL}" "${PROD_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/9c.out" 2>&1 || RC=$?
+check "prod with non-digit run id: exit 1" "${RC}" "1"
+check_out "prod with non-digit run id: says why" "${OUT}/9c.out" "REFUSED: a restore on prod needs RESTORE_RUN_ID"
 
 echo "==> 10. RESTORE_SOURCE that is not the preview's source"
 preview

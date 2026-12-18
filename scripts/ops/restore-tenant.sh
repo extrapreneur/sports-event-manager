@@ -20,7 +20,7 @@
 #   --dry-run       run the whole transaction, every check included, then
 #                   roll back. Takes the same locks.
 #
-# Optional environment (set by the workflow, N68d):
+# Environment (set by the workflow, N68d):
 #   RESTORE_SOURCE  the archive's blob name, for the audit row. When set, it
 #                   must equal the preview's "source" or the restore refuses.
 #   RESTORE_RUN_ID  the GitHub run id (digits only), for the audit row.
@@ -209,10 +209,15 @@ if ! preview_sql "SELECT (:'report')::jsonb IS NOT NULL" >/dev/null 2>&1; then
   refuse "preview.json is not valid JSON. Run a new preview."
 fi
 
-[[ "$(preview_sql "SELECT (:'report')::jsonb ->> 'tenant_id'")" == "$TENANT" ]] ||
+# Each read goes into a variable first: a plain assignment returns the
+# substitution's status, so a failed psql fires the ERR trap (exit 3) instead
+# of reaching refuse() with a wrong reason.
+PREVIEW_TENANT="$(preview_sql "SELECT (:'report')::jsonb ->> 'tenant_id'")"
+[[ "$PREVIEW_TENANT" == "$TENANT" ]] ||
   refuse "the preview is for another tenant. Run a new preview for this one."
 
-[[ "$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'tenant_in_live', '')")" == "true" ]] ||
+PREVIEW_TENANT_IN_LIVE="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'tenant_in_live', '')")"
+[[ "$PREVIEW_TENANT_IN_LIVE" == "true" ]] ||
   refuse "the tenant is not in live (or the preview predates that field). A restore never creates the tenants row (decision 10)."
 
 # When the preview ran, for the audit row.
@@ -262,7 +267,8 @@ done <"$WORK/preview_fingerprints"
 target_ro -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' >"$WORK/target_scope"
 cut -d'|' -f1 "$WORK/target_scope" | sort >"$WORK/target_tables"
 
-[[ "$(target_ro -At -c "SELECT count(*) FROM public.tenants WHERE id = '$TENANT'" | sed '/^$/d' | tail -n1)" == "1" ]] ||
+TARGET_TENANT_COUNT="$(target_ro -At -c "SELECT count(*) FROM public.tenants WHERE id = '$TENANT'" | sed '/^$/d' | tail -n1)"
+[[ "$TARGET_TENANT_COUNT" == "1" ]] ||
   refuse "the tenant is not in the target database. A restore never creates the tenants row (decision 10)."
 
 while read -r T; do
@@ -490,9 +496,9 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
 echo "==> Restoring (one transaction)..."
 trap - ERR
 RC=0
-psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" 2>"$WORK/psql.err" | tr -d '' || RC=$?
+psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" 2>"$WORK/psql.err" | tr -d '\r' || RC=$?
 # With pipefail RC is psql's status (tr succeeds); PIPESTATUS would say the same.
-tr -d '' <"$WORK/psql.err" >&2
+tr -d '\r' <"$WORK/psql.err" >&2
 
 if [[ $RC -eq 0 ]]; then
   exit 0
