@@ -112,6 +112,37 @@ LOGO="$(sql_live -c "SELECT substring(logo_url from '/public/logos/(.+)$') FROM 
 mkdir -p "$(dirname "${OUT}/storage/logos/${LOGO}")"
 : >"${OUT}/storage/logos/${LOGO}"
 
+# Tick rows, so the new-in-live fingerprint is not the fingerprint of an empty
+# set (a wrong filter, key or order would still match md5('')). The parents
+# (stage, task, items) go into BOTH databases with fixed ids and timestamps, so
+# they add no differences; only the ticks are live-only. Two ticks for tenant A
+# (order matters), one for tenant B (the filter matters).
+for URL in "${BACKUP_DB_URL}" "${LIVE_DB_URL}"; do
+  psql "${URL}" -X -q -v ON_ERROR_STOP=1 -c "
+    INSERT INTO public.event_stages (id, tenant_id, event_id, name, position, created_at)
+    VALUES (md5('harness-stage-a')::uuid, md5('harness-a')::uuid, md5('harness-a1')::uuid, 'Harness stage A', 0, '2000-01-01'),
+           (md5('harness-stage-b')::uuid, md5('harness-b')::uuid, md5('harness-b1')::uuid, 'Harness stage B', 0, '2000-01-01');
+    INSERT INTO public.tasks (id, tenant_id, event_id, stage_id, name, deadline, created_at, updated_at)
+    VALUES (md5('harness-task-a')::uuid, md5('harness-a')::uuid, md5('harness-a1')::uuid, md5('harness-stage-a')::uuid,
+            'Harness task A', '2000-01-02', '2000-01-01', '2000-01-01'),
+           (md5('harness-task-b')::uuid, md5('harness-b')::uuid, md5('harness-b1')::uuid, md5('harness-stage-b')::uuid,
+            'Harness task B', '2000-01-02', '2000-01-01', '2000-01-01');
+    INSERT INTO public.task_items (id, tenant_id, event_id, task_id, label, position, created_at, updated_at)
+    VALUES (md5('harness-item-a1')::uuid, md5('harness-a')::uuid, md5('harness-a1')::uuid, md5('harness-task-a')::uuid, 'Item A1', 0, '2000-01-01', '2000-01-01'),
+           (md5('harness-item-a2')::uuid, md5('harness-a')::uuid, md5('harness-a1')::uuid, md5('harness-task-a')::uuid, 'Item A2', 1, '2000-01-01', '2000-01-01'),
+           (md5('harness-item-b1')::uuid, md5('harness-b')::uuid, md5('harness-b1')::uuid, md5('harness-task-b')::uuid, 'Item B1', 0, '2000-01-01', '2000-01-01')"
+done
+sql_live -c "INSERT INTO public.task_item_ticks (item_id, task_id, event_id, tenant_id, ticked_by_name, ticked_at)
+  VALUES (md5('harness-item-a1')::uuid, md5('harness-task-a')::uuid, md5('harness-a1')::uuid, '${TENANT_A}', 'Tick A1', '2000-01-03'),
+         (md5('harness-item-a2')::uuid, md5('harness-task-a')::uuid, md5('harness-a1')::uuid, '${TENANT_A}', 'Tick A2', '2000-01-04'),
+         (md5('harness-item-b1')::uuid, md5('harness-task-b')::uuid, md5('harness-b1')::uuid, '${TENANT_B}', 'Tick B1', '2000-01-05')"
+
+# Restore tables the backup predates, as prod's slots predate N86's tables:
+# live has them, the backup does not. Nothing references either table.
+# task_item_ticks is a restore table (gets a fingerprint); task_item_events is
+# keep-live (listed as new in live, but gets no fingerprint).
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "DROP TABLE public.task_item_ticks" -c "DROP TABLE public.task_item_events"
+
 echo "==> Running diff-tenant.sh..."
 # No Windows workaround here: diff-tenant.sh handles Windows psql itself
 # (N68b), and this run proves it.
@@ -125,6 +156,13 @@ DIFF_SOURCE=weekly-slot-0.tar.gz \
 
 # live's events fingerprint, computed directly, to compare with the report's.
 FP_EVENTS="$(sql_live -v table=events -v filter="tenant_id = '${TENANT_A}'" -v order_by='"id"' \
+  -f "${REPO}/scripts/ops/tenant-fingerprint.sql")"
+
+FP_TICKS="$(sql_live -v table=task_item_ticks -v filter="tenant_id = '${TENANT_A}'" \
+  -v order_by="$(sql_live -c "SELECT string_agg(quote_ident(a.attname), ',' ORDER BY k.ord)
+      FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+      WHERE i.indrelid = 'public.task_item_ticks'::regclass AND i.indisprimary")" \
   -f "${REPO}/scripts/ops/tenant-fingerprint.sql")"
 
 check() { # $1 = description, $2 = SQL expression, $3 = table to show on failure
@@ -163,6 +201,13 @@ check "every restore table has a live_fingerprint" \
                WHERE NOT (x ->> 'keep_live')::boolean
                  AND NOT coalesce((x ->> 'missing_in_live')::boolean, false)
                  AND coalesce(x ->> 'live_fingerprint', '') !~ '^[0-9a-f]{32}$')"
+check "task_item_ticks (dropped from the backup) is new in live" \
+  "' ' || (r ->> 'tables_new_in_live') || ' ' LIKE '% task_item_ticks %'"
+check "new in live: task_item_ticks has a fingerprint equal to tenant-fingerprint.sql on live" \
+  "r -> 'new_in_live_fingerprints' ->> 'task_item_ticks' = '${FP_TICKS}'"
+check "new in live: the task_item_ticks fingerprint is not that of an empty set"   "r -> 'new_in_live_fingerprints' ->> 'task_item_ticks' <> 'd41d8cd98f00b204e9800998ecf8427e'"
+check "keep-live task_item_events (dropped from the backup) is new in live"   "' ' || (r ->> 'tables_new_in_live') || ' ' LIKE '% task_item_events %'"
+check "new in live: a keep-live table gets no fingerprint"   "NOT (r -> 'new_in_live_fingerprints' ? 'task_item_events')"
 check "keep-live tables have no live_fingerprint" \
   "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
                WHERE (x ->> 'keep_live')::boolean AND x ? 'live_fingerprint')"

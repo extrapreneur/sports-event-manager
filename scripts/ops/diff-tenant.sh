@@ -137,8 +137,29 @@ LIVE_TENANT="$(live -At -c "SELECT count(*) FROM public.tenants WHERE id = '$TEN
 # The tenant's tables as live sees them, found by the same query: any that did
 # not exist in the backup were created by a migration since, and nothing in
 # the backup can restore them.
-live -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' | cut -d'|' -f1 | sort >"$WORK/live_scope_tables"
+live -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' >"$WORK/live_scope"
+cut -d'|' -f1 "$WORK/live_scope" | sort >"$WORK/live_scope_tables"
 NEW_IN_LIVE="$(comm -23 "$WORK/live_scope_tables" "$WORK/scope_tables" | paste -sd' ' -)"
+
+# The write empties a restore table that is new in live (N68 decision 5). It
+# must still refuse when live changed there since this preview, so those
+# tables get a live fingerprint too: {"table": "md5", ...}. Same query and
+# primary-key order as the tables below, but the key and filter come from live,
+# since the backup has no such table.
+NEW_FINGERPRINTS=""
+for TABLE in $NEW_IN_LIVE; do
+  [[ "$KEEP_LIVE" == *" $TABLE "* ]] && continue
+  FILTER="$(awk -F'|' -v t="$TABLE" '$1 == t { sub(/^[^|]*\|/, ""); print; exit }' "$WORK/live_scope")"
+  PK="$(live -At -c "
+    SELECT string_agg(quote_ident(a.attname), ',' ORDER BY k.ord)
+    FROM pg_index i
+    CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+    WHERE i.indrelid = 'public.\"$TABLE\"'::regclass AND i.indisprimary" | sed '/^$/d' | tail -n1)"
+  FINGERPRINT="$(live -At -v table="$TABLE" -v filter="$FILTER" -v order_by="${PK:-t::text}" \
+    -f "$FINGERPRINT_SQL_FILE" | sed '/^$/d' | tail -n1)"
+  NEW_FINGERPRINTS="${NEW_FINGERPRINTS:+$NEW_FINGERPRINTS, }\"$TABLE\": \"$FINGERPRINT\""
+done
 
 echo "==> Copying the tenant's live rows (read-only) into scratch schema n25_live..."
 restored -c 'DROP SCHEMA IF EXISTS n25_live CASCADE' -c 'CREATE SCHEMA n25_live'
@@ -422,6 +443,7 @@ echo "==> Writing the report..."
   echo "\"source_etag\": \"${DIFF_SOURCE_ETAG:-}\","
   echo "\"archive_has_files\": $([[ -n "${DIFF_STORAGE_DIR:-}" && -d "${DIFF_STORAGE_DIR}" ]] && echo true || echo false),"
   echo "\"tables_new_in_live\": \"$NEW_IN_LIVE\","
+  echo "\"new_in_live_fingerprints\": {$NEW_FINGERPRINTS},"
   echo "\"tables_unclassified\": \"$UNCLASSIFIED\","
   echo "\"tables_out_of_scope\": \"$OUT_OF_SCOPE\","
   echo "\"inbound_foreign_keys\": \"$INBOUND\","

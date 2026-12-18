@@ -222,6 +222,15 @@ every foreign key, column defaults and identity/generated columns, and the
     NOT NULL column.
   - Every restore table in live must have a fingerprint in the preview. A table without
     one was created after the preview → refuse.
+  - **Added 2026-12-17 (Eddo, option B):** restore tables that are new in live (missing
+    from the backup, emptied by decision 5) were not fingerprinted, so live changes
+    there after the preview went unnoticed. `diff-tenant.sh` now also reports
+    `new_in_live_fingerprints` (`{"table": "md5"}`, key and filter from live), and the
+    write checks them like every other fingerprint. A preview without them → "Run a
+    new preview."
+  - **Also refused (added in the build):** the tenant not in live (the `tenants` row is
+    never created, decision 10), and a tenant table in live that is not classified in
+    `supabase/tenant-restore-tables.txt`.
 
 - **Before the transaction (read-only):**
   - `tenant-scope.sql` against the backup → table + filter, as the preview does.
@@ -258,6 +267,18 @@ every foreign key, column defaults and identity/generated columns, and the
      N68d).
   10. `COMMIT`, or `ROLLBACK` with `--dry-run`.
 
+- **Exit codes:** 0 committed, or a dry run that passed every check; 1 refused, nothing
+  written; 2 usage; 3 unexpected error, nothing written; 4 commit state unknown. psql exits 3 for every SQL error,
+  so every refusal raised in SQL starts its message with `Refused:` and the script reads
+  the error line to tell the two apart. If the connection drops or psql is killed (possibly
+  at the `COMMIT`), the result is unknown: the script exits 4 and says to look for the
+  `tenant_restored` audit row with the run id; N68d keeps `pre-restore-pending.tar.gz`
+  on exit 4 until it has looked for that row. A dry run never gets 4. On prod without
+  `--dry-run` the script refuses unless `RESTORE_RUN_ID` (digits) and `RESTORE_SOURCE`
+  are set, and `RESTORE_SOURCE` must equal the preview's source: a guard against
+  mistakes, not a lock. A rerun is safe: it refuses, because a committed restore
+  changed live since the preview.
+
 - **Output:** counts only. Per table: rows deleted / inserted. Per FK: rows cascaded /
   nulled. N68d can put it in the job summary.
 
@@ -265,10 +286,13 @@ every foreign key, column defaults and identity/generated columns, and the
   its DETAIL and CONTEXT lines (names, phones). `VERBOSITY terse` drops those lines.
   N68d still sends stderr to the private `restore-errors` container, as the preview does.
 
-- **Unknown, settle first in the harness:** running the shared `tenant-fingerprint.sql`
-  inside the `psql -1` run and capturing its value (`\i` then `\gset`). **Educated
-  guess:** it works. Fallback: the query as a `pg_temp` function, created per session (no
-  migration), used by the preview too so both still compute it identically.
+- **Settled 2026-12-17 (local psql 17):** `\i` then `\gset` does NOT work: psql runs the
+  query when the included file ends, so the `\gset` after it captures nothing. Instead
+  `tenant-fingerprint.sql` ends its own query: with `\gset fingerprint_` when the caller
+  set `fingerprint_gset`, else with `\g` (prints, as the preview needs). Tested: the
+  captured md5 matches one computed independently and changes when a row changes; a
+  mismatch raised inside the `psql -1` run rolls the whole transaction back (exit 3);
+  the preview's `-f` call prints the same md5 as before. No `pg_temp` fallback needed.
 
 - **Checked, no work needed:** no serial, identity or generated columns in `public`;
   every public table has a primary key; `audit_events` accepts `target_type 'tenant'`.
@@ -283,12 +307,23 @@ every foreign key, column defaults and identity/generated columns, and the
   - an announcement created after the backup → its `sms_queue` rows are gone (decision 2);
   - a user deleted after the backup → `officials.user_id` null, `user_roles` row gone
     (decision 8);
-  - a stage deleted after the backup → `event_distances.stage_id` null, `tenant_id` kept;
+  - a backup distance pointing at a stage that does not exist (inserted with triggers
+    off) → `event_distances.stage_id` null, `tenant_id` kept. Corrected in the build: the
+    first wording, "a stage deleted after the backup", cannot happen, since the stage is
+    restored with its distances;
   - a restore table missing from the backup → the tenant's rows emptied (decision 5);
   - a live row changed after the preview → refused, nothing written;
   - an orphan injected in tenant B → refused, nothing written;
   - `--dry-run` → nothing written;
   - a target that is neither localhost nor the prod ref → refused.
+  - Added in the build: a lock the restore cannot get → exit 3, nothing written; the
+    connection dropped while the restore waits on a lock → exit 4 and the "connection
+    lost" message (a drop exactly at the `COMMIT` cannot be timed in a test); a rerun
+    with the same preview after a commit → refused; the audit row's fields; a prod
+    target without `RESTORE_RUN_ID`, with a non-digit one, or without `RESTORE_SOURCE` →
+    refused before connecting; a `RESTORE_SOURCE` that is not the preview's source →
+    refused, nothing written; a target that cannot be reached → exit 3.
+  - In `scripts/ops/test/restore-tenant.test.sh`, run with `npm run test:restore-tenant`.
 - **Depends on:** N68b. Branch `feat/N68c-write-script` from N68b's branch until N68b
   merges, then rebase on main.
 

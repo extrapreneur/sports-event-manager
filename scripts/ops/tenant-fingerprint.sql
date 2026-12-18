@@ -15,6 +15,15 @@
 --   filter    the tenant's rows: the filter scripts/ops/tenant-scope.sql gives.
 --   order_by  the primary key column list, quoted ("id" or "a","b").
 --
+-- INSIDE ANOTHER psql RUN (the write's single transaction): set
+-- fingerprint_gset, then \i this file. The md5 is stored in the psql variable
+-- fingerprint_md5 instead of printed:
+--   \set fingerprint_gset 1
+--   \i tenant-fingerprint.sql
+--   SELECT :'fingerprint_md5' = :'expected' AS fp_ok \gset
+-- A \gset after the \i does not work: psql runs the query when the included
+-- file ends, so the file itself has to end with the \gset.
+--
 -- Every column of the live row, in the table's own column order (row-to-text
 -- of the whole row), ordered by primary key. Equal counts are not equal data;
 -- this is. The value only means something compared with another fingerprint
@@ -24,4 +33,9 @@
 
 SELECT md5(coalesce(string_agg(t::text, E'\n' ORDER BY :order_by), ''))
 FROM public.:"table" AS t
-WHERE :filter;
+WHERE :filter
+\if :{?fingerprint_gset}
+\gset fingerprint_
+\else
+\g
+\endif
