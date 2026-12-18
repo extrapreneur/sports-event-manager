@@ -14,7 +14,7 @@
 #   3. live changed after the preview: refused (exit 1), nothing written
 #   4. an orphan in tenant B: refused (exit 1), nothing written
 #   5. a lock the restore cannot get: error (exit 3), nothing written
-#   6. the connection drops mid-run: error (exit 3), "connection lost"
+#   6. the connection drops mid-run: commit state unknown (exit 4), "connection lost"
 #   7. the real run: exit 0, then
 #      - tenant A's restore tables equal the backup (fingerprints)
 #      - tenant B unchanged, every tenant_id table
@@ -25,6 +25,9 @@
 #      - a restore table missing from the backup: tenant A's rows gone, B's kept
 #      - one audit row with the right fields
 #   8. a rerun with the same preview: refused (exit 1), no second audit row
+#   9. a prod target without RESTORE_RUN_ID: refused (exit 1) before connecting
+#  10. RESTORE_SOURCE that is not the preview's source: refused (exit 1), nothing written
+#  11. a target that cannot be reached: unexpected failure (exit 3)
 #
 # Local stack only; see restore-harness.sh for requirements. The harness uses
 # fixed database names: run one harness test at a time.
@@ -286,7 +289,8 @@ check_nothing_written "lock timeout"
 
 echo "==> 6. The connection drops mid-run"
 # The restore waits on the test lock; its backend is killed while it waits.
-# psql exits 2 (connection lost), the script exits 3 and says what to check.
+# psql exits 2 (connection lost), the script exits 4 (commit state unknown) and
+# says what to check.
 # This tests that path; it cannot time a drop exactly at the COMMIT.
 hold_lock
 RC=0
@@ -307,7 +311,7 @@ done
 wait "${RESTORER}" || RC=$?
 release_lock
 check "dropped connection: the waiting backend was found and killed" "${KILLED}" "1"
-check "dropped connection: exit 3" "${RC}" "3"
+check "dropped connection: exit 4" "${RC}" "4"
 check_out "dropped connection: says the connection was lost" "${OUT}/6.out" "connection to the target was lost"
 check_out "dropped connection: says how to check" "${OUT}/6.out" "tenant_restored row with this run id"
 check_nothing_written "dropped connection"
@@ -361,6 +365,29 @@ restore 8.out
 check "rerun: exit 1 (live changed since the preview: the restore itself)" "${RC}" "1"
 check_out "rerun: says why" "${OUT}/8.out" "live changed since the preview"
 check "rerun: still one audit row" "$(audits)" "1"
+
+echo "==> 9. A prod target without RESTORE_RUN_ID"
+# Refused before any connection: the fake prod host never has to resolve.
+PROD_REF="$(grep -m1 '^PROD_REF=' "${RESTORE}" | cut -d'"' -f2)"
+PROD_URL="postgresql://postgres:x@db.${PROD_REF}.supabase.co:5432/postgres"
+RC=0
+RESTORE_SOURCE=weekly-slot-0.tar.gz   "${RESTORE}" "${BACKUP_DB_URL}" "${PROD_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/9.out" 2>&1 || RC=$?
+check "prod without run id: exit 1" "${RC}" "1"
+check_out "prod without run id: says why" "${OUT}/9.out" "REFUSED: a restore on prod needs RESTORE_RUN_ID"
+
+echo "==> 10. RESTORE_SOURCE that is not the preview's source"
+preview
+RC=0
+RESTORE_SOURCE=other-archive.tar.gz RESTORE_RUN_ID=12346   "${RESTORE}" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/p/report.json" >"${OUT}/10.out" 2>&1 || RC=$?
+check "source mismatch: exit 1" "${RC}" "1"
+check_out "source mismatch: says why" "${OUT}/10.out" "RESTORE_SOURCE does not match the preview's source"
+check "source mismatch: still one audit row (the real run's)" "$(audits)" "1"
+
+echo "==> 11. A target that cannot be reached"
+RC=0
+"${RESTORE}" "${BACKUP_DB_URL}" "postgresql://postgres:x@127.0.0.1:1/postgres" "${TENANT_A}"   "${OUT}/p/report.json" >"${OUT}/11.out" 2>&1 || RC=$?
+check "unreachable target: exit 3" "${RC}" "3"
+check_out "unreachable target: says unexpected failure" "${OUT}/11.out" "unexpected failure, nothing was written"
 
 if [[ ${FAILED} -ne 0 ]]; then
   echo "RESULT: FAIL"

@@ -21,15 +21,38 @@
 #                   roll back. Takes the same locks.
 #
 # Optional environment (set by the workflow, N68d):
-#   RESTORE_SOURCE  the archive's blob name, for the audit row.
-#   RESTORE_RUN_ID  the GitHub run id, for the audit row.
+#   RESTORE_SOURCE  the archive's blob name, for the audit row. When set, it
+#                   must equal the preview's "source" or the restore refuses.
+#   RESTORE_RUN_ID  the GitHub run id (digits only), for the audit row.
+#   Both are REQUIRED on a prod target without --dry-run. Restores run only
+#   from the workflow (N68d), which sets them; this is a guard against
+#   mistakes, not a lock.
+#
+# Exit codes: 0 committed (or a dry run that passed), 1 refused (nothing
+# written), 2 usage, 3 unexpected error (nothing written), 4 commit state
+# unknown (the connection was lost or psql was killed; it may have committed:
+# look for a tenant_restored audit row with this run id). A dry run never
+# gets 4: it never commits.
 #
 # OUTPUT: counts only, never row values. Errors name tables and constraints,
 # never values: the rows hold names and phone numbers, and the workflow's log
 # is public.
 # ==============================================================================
 
-set -euo pipefail
+set -Eeuo pipefail
+# Any unexpected failure before the final restore run (a failed connect, a
+# failed read) is exit 3. Without this, a failed command would leak its own
+# status: psql's 2 would read as "usage", a failed read's 1 as "refused".
+# refuse() and usage() exit explicitly, so they never reach this trap.
+MAIN_PID=$BASHPID
+on_unexpected_error() {
+  # Only the main shell reports; a failing subshell just exits (errexit) and
+  # the main shell then fails too.
+  [[ "$BASHPID" == "$MAIN_PID" ]] || return 0
+  echo "ERROR: unexpected failure, nothing was written." >&2
+  exit 3
+}
+trap on_unexpected_error ERR
 export LC_ALL=C
 # The rows copied out of the backup hold names and phone numbers: private files.
 umask 077
@@ -127,6 +150,15 @@ else
   refuse "target-db must be localhost or the prod project. Got host: $T_HOST"
 fi
 
+# A real run on prod needs the workflow's run id and source (N68d sets both).
+# Checked before any connection. A guard against mistakes, not a lock.
+if [[ "$TARGET_IS_PROD" == "true" && "$DRY_RUN" != "true" ]]; then
+  [[ "${RESTORE_RUN_ID:-}" =~ ^[0-9]+$ ]] ||
+    refuse "a restore on prod needs RESTORE_RUN_ID (digits only). Restores run from the workflow."
+  [[ -n "${RESTORE_SOURCE:-}" ]] ||
+    refuse "a restore on prod needs RESTORE_SOURCE. Restores run from the workflow."
+fi
+
 # Backup: local only, and never the target itself.
 is_local_host "$B_HOST" || refuse "backup-db must be a local database. Got host: $B_HOST"
 norm_host() { is_local_host "$1" && echo "local" || echo "$1"; }
@@ -185,6 +217,13 @@ fi
 
 # When the preview ran, for the audit row.
 PREVIEW_AT="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'generated_at', '')")"
+
+# The archive named for the audit row must be the one the preview diffed.
+if [[ -n "${RESTORE_SOURCE:-}" ]]; then
+  PREVIEW_SOURCE="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'source', '')")"
+  [[ "$PREVIEW_SOURCE" == "$RESTORE_SOURCE" ]] ||
+    refuse "RESTORE_SOURCE does not match the preview's source. Run a new preview."
+fi
 
 # Columns the COPY cannot fill: in live only, NOT NULL, no default.
 BLOCKING="$(preview_sql "
@@ -442,15 +481,18 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
   fi
 } >"$SQL"
 
-# Exit codes: 0 committed (or a dry run that passed), 1 refused, 2 usage,
-# 3 unexpected error. psql exits 3 for any SQL error, a refusal included: the
-# SQL refusals all start with "Refused:", so the error line tells them apart.
-# stderr goes to a private file first (nothing else writes to it: no notices),
-# then out unchanged.
+# The final run's status is mapped here, so the ERR trap is off. psql exits 3
+# for any SQL error, a refusal included: the SQL refusals all start with
+# "Refused:", so the error line tells them apart. psql exits 2 when the
+# connection is lost; 128+ means it was killed by a signal. stderr goes to a
+# private file first (nothing else writes to it: no notices), then out
+# unchanged.
 echo "==> Restoring (one transaction)..."
+trap - ERR
 RC=0
-psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" 2>"$WORK/psql.err" | tr -d '\r' || RC=$?
-tr -d '\r' <"$WORK/psql.err" >&2
+psql "$TARGET" -X -q "${PSQL_VARS[@]}" -f "$SQL" 2>"$WORK/psql.err" | tr -d '' || RC=$?
+# With pipefail RC is psql's status (tr succeeds); PIPESTATUS would say the same.
+tr -d '' <"$WORK/psql.err" >&2
 
 if [[ $RC -eq 0 ]]; then
   exit 0
@@ -459,11 +501,16 @@ if [[ $RC -eq 3 ]] && grep -q 'ERROR: *Refused:' "$WORK/psql.err"; then
   echo "REFUSED: the restore stopped at a check and rolled back. Nothing was written." >&2
   exit 1
 fi
-if [[ $RC -eq 2 ]]; then
-  # The connection dropped. If it dropped during COMMIT, the result is unknown.
-  echo "ERROR: the connection to the target was lost. If it dropped at the commit, the restore may have committed." >&2
+if [[ $RC -eq 2 || $RC -ge 128 ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "ERROR: the connection to the target was lost (psql exit $RC). A dry run never commits: nothing was written." >&2
+    exit 3
+  fi
+  # The connection dropped or psql was killed. If that was during COMMIT, the
+  # result is unknown.
+  echo "ERROR: the connection to the target was lost (psql exit $RC). The restore MAY HAVE COMMITTED." >&2
   echo "       Check audit_events for a tenant_restored row with this run id. A rerun is safe: it refuses if live changed." >&2
-  exit 3
+  exit 4
 fi
 echo "ERROR: the restore failed (psql exit $RC) and rolled back. Nothing was written." >&2
 exit 3

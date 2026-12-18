@@ -500,8 +500,11 @@ scripts/ops/restore-tenant.sh <backup-db> <target-db> <tenant-id> <preview.json>
 - `--dry-run`: runs the whole transaction, every check included, then rolls
   back. It takes the same locks, so other tenants' writes wait a few seconds.
 
-Optional environment, for the audit row: `RESTORE_SOURCE` (the archive's blob
-name) and `RESTORE_RUN_ID` (the GitHub run id). N68d sets both.
+Environment, for the audit row: `RESTORE_SOURCE` (the archive's blob name) and
+`RESTORE_RUN_ID` (the GitHub run id, digits only). Both are required for a prod
+run without `--dry-run`. When `RESTORE_SOURCE` is set, it must match the
+preview's source, or the restore refuses. Restores run only from the workflow
+(N68d), which sets both; this check is a guard against mistakes, not a lock.
 
 **What it does, in order:**
 
@@ -526,6 +529,9 @@ name) and `RESTORE_RUN_ID` (the GitHub run id). N68d sets both.
 
 - the target is not localhost or prod, the backup is not local, or both are
   the same database;
+- the target is prod, it is not a dry run, and `RESTORE_RUN_ID` or
+  `RESTORE_SOURCE` is missing, or `RESTORE_SOURCE` is not the preview's
+  source;
 - the preview is for another tenant, is not valid JSON, or predates N68b/N68c
   (no fingerprints) → "Run a new preview.";
 - the tenant is not in live (a restore never creates the `tenants` row);
@@ -547,9 +553,12 @@ name) and `RESTORE_RUN_ID` (the GitHub run id). N68d sets both.
 | 0    | Committed, or a dry run that passed every check |
 | 1    | Refused, nothing written                        |
 | 2    | Usage: wrong arguments                          |
-| 3    | Unexpected error, rolled back                   |
+| 3    | Unexpected error, nothing written               |
+| 4    | Commit state unknown: check for the audit row   |
 
-**If the connection drops during `COMMIT`, the result is unknown.** Running
+**Exit 4 means the connection dropped (or psql was killed), so the result may be
+unknown, perhaps during `COMMIT`.** A dry run never gets 4: it never commits.
+Look for the audit row (below) before anything else. Running
 the same command again is safe: if the first run committed, live no longer
 matches the preview and the rerun refuses on the fingerprint. To see whether
 it committed, look for its audit row (below).
@@ -563,7 +572,7 @@ stderr as private, as with the preview (§6, _When a run fails_).
 **The audit row:** a committed restore writes one row to `audit_events` with
 action `tenant_restored`, `actor_role` `system_admin`, the tenant as
 `tenant_id` and `target_id`. Its `detail` holds `source`,
-`preview_generated_at` and `run_id` (null when the environment variable is not set).
+`preview_generated_at` and `run_id` (null only for local and dry runs: a prod run requires it).
 
 ```sql
 SELECT created_at, detail FROM audit_events

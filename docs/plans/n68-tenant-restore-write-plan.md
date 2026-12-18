@@ -268,11 +268,15 @@ every foreign key, column defaults and identity/generated columns, and the
   10. `COMMIT`, or `ROLLBACK` with `--dry-run`.
 
 - **Exit codes:** 0 committed, or a dry run that passed every check; 1 refused, nothing
-  written; 2 usage; 3 unexpected error, rolled back. psql exits 3 for every SQL error,
+  written; 2 usage; 3 unexpected error, nothing written; 4 commit state unknown. psql exits 3 for every SQL error,
   so every refusal raised in SQL starts its message with `Refused:` and the script reads
-  the error line to tell the two apart. If the connection drops at the `COMMIT`, the
-  result is unknown: the script exits 3 and says to look for the `tenant_restored`
-  audit row with the run id. A rerun is safe: it refuses, because a committed restore
+  the error line to tell the two apart. If the connection drops or psql is killed (possibly
+  at the `COMMIT`), the result is unknown: the script exits 4 and says to look for the
+  `tenant_restored` audit row with the run id; N68d keeps `pre-restore-pending.tar.gz`
+  on exit 4 until it has looked for that row. A dry run never gets 4. On prod without
+  `--dry-run` the script refuses unless `RESTORE_RUN_ID` (digits) and `RESTORE_SOURCE`
+  are set, and `RESTORE_SOURCE` must equal the preview's source: a guard against
+  mistakes, not a lock. A rerun is safe: it refuses, because a committed restore
   changed live since the preview.
 
 - **Output:** counts only. Per table: rows deleted / inserted. Per FK: rows cascaded /
@@ -313,7 +317,7 @@ every foreign key, column defaults and identity/generated columns, and the
   - `--dry-run` → nothing written;
   - a target that is neither localhost nor the prod ref → refused.
   - Added in the build: a lock the restore cannot get → exit 3, nothing written; the
-    connection dropped while the restore waits on a lock → exit 3 and the "connection
+    connection dropped while the restore waits on a lock → exit 4 and the "connection
     lost" message (a drop exactly at the `COMMIT` cannot be timed in a test); a rerun
     with the same preview after a commit → refused; the audit row's fields.
   - In `scripts/ops/test/restore-tenant.test.sh`, run with `npm run test:restore-tenant`.
