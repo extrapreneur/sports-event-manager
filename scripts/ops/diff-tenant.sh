@@ -356,6 +356,30 @@ if [[ -n "$OE_FILTER" && -n "$OFF_FILTER" \
   EVENT_REGAIN="${EVENT_JSON%%|*}"
   EVENT_LOSE="${EVENT_JSON#*|}"
 fi
+# A participant reads an event through participants.user_id
+# (is_event_participant, migration 20261106120000). participants is a restore
+# table, so a restore can give a participant an event back or take one away.
+# Kept apart from event_regain / event_lose: the page words the two
+# differently. null when participants is not compared.
+PARTICIPANT_EVENT_REGAIN="null"
+PARTICIPANT_EVENT_LOSE="null"
+PART_FILTER="$(grep '^participants|' "$WORK/scope" | cut -d'|' -f2- || true)"
+if [[ -n "$PART_FILTER" \
+  && "$(restored -At -c "SELECT to_regclass('n25_live.participants') IS NOT NULL")" == "t" ]]; then
+  PARTICIPANT_JSON="$(restored -At -c "
+    WITH b AS (SELECT user_id, event_id FROM public.participants
+               WHERE ($PART_FILTER) AND user_id IS NOT NULL),
+         l AS (SELECT user_id, event_id FROM n25_live.participants WHERE user_id IS NOT NULL),
+         r AS (SELECT user_id, event_id FROM b EXCEPT SELECT user_id, event_id FROM l),
+         x AS (SELECT user_id, event_id FROM l EXCEPT SELECT user_id, event_id FROM b)
+    SELECT (SELECT coalesce(json_agg(json_build_object('user_id', user_id, 'event_id', event_id)
+                                     ORDER BY user_id, event_id), '[]') FROM r)
+           || '|' ||
+           (SELECT coalesce(json_agg(json_build_object('user_id', user_id, 'event_id', event_id)
+                                     ORDER BY user_id, event_id), '[]') FROM x)")"
+  PARTICIPANT_EVENT_REGAIN="${PARTICIPANT_JSON%%|*}"
+  PARTICIPANT_EVENT_LOSE="${PARTICIPANT_JSON#*|}"
+fi
 ACCESS="null"
 USER_ROLES_FILTER="$(grep '^user_roles|' "$WORK/scope" | cut -d'|' -f2- || true)"
 if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_live.user_roles') IS NOT NULL")" == "t" ]]; then
@@ -374,7 +398,9 @@ if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_liv
                          ORDER BY b.user_id), '[]')
                        FROM b JOIN l USING (user_id) WHERE b.roles <> l.roles),
       'event_regain', '$EVENT_REGAIN'::json,
-      'event_lose', '$EVENT_LOSE'::json)")"
+      'event_lose', '$EVENT_LOSE'::json,
+      'participant_event_regain', '$PARTICIPANT_EVENT_REGAIN'::json,
+      'participant_event_lose', '$PARTICIPANT_EVENT_LOSE'::json)")"
 fi
 
 restored -c 'DROP SCHEMA n25_live CASCADE' >/dev/null

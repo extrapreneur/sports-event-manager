@@ -10,8 +10,8 @@
 # What it proves: the harness gives two migrated databases that the restore
 # scripts accept, and diff-tenant.sh sees exactly the live changes made to the
 # tenant (and none made to another tenant). It also checks the N68b fields:
-# source and source_etag, live fingerprints, access (user_roles and
-# official_events), claim conflicts, blocking columns and the Storage file
+# source and source_etag, live fingerprints, access (user_roles,
+# official_events and, since N68d, participants), claim conflicts, blocking columns and the Storage file
 # check, with and without the archive's files. Local stack only; see
 # restore-harness.sh for requirements.
 # ==============================================================================
@@ -104,6 +104,24 @@ psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 \
         ('${REGAIN_USER}', '${TENANT_A}', 'tenant_admin'),
         ('${CHANGE_USER}', '${TENANT_A}', 'tenant_admin')"
 sql_live -c "INSERT INTO public.user_roles (user_id, tenant_id, role) VALUES ('${CHANGE_USER}', '${TENANT_A}', 'official')"
+
+# 8. Participants read an event through participants.user_id. The same three
+#    rows in both databases, only user_id differs: one linked in the backup
+#    only (regains the event), one linked in live only (loses it), one never
+#    linked (in neither list).
+PART_REGAIN_USER="$(sql_live -c "SELECT md5('harness-part-regain-user')::uuid")"
+PART_LOSE_USER="$(sql_live -c "SELECT md5('harness-part-lose-user')::uuid")"
+for URL in "${BACKUP_DB_URL}" "${LIVE_DB_URL}"; do
+  psql "${URL}" -X -q -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO auth.users (id) VALUES ('${PART_REGAIN_USER}'), ('${PART_LOSE_USER}')" \
+    -c "INSERT INTO public.participants (id, tenant_id, event_id, name, created_at) VALUES
+          (md5('harness-part-regain')::uuid, '${TENANT_A}', '${EVENT_A1}', 'Part regain', '2000-01-01'),
+          (md5('harness-part-lose')::uuid, '${TENANT_A}', '${EVENT_A1}', 'Part lose', '2000-01-01'),
+          (md5('harness-part-never')::uuid, '${TENANT_A}', '${EVENT_A1}', 'Part never', '2000-01-01')"
+done
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 \
+  -c "UPDATE public.participants SET user_id = '${PART_REGAIN_USER}' WHERE id = md5('harness-part-regain')::uuid"
+sql_live -c "UPDATE public.participants SET user_id = '${PART_LOSE_USER}' WHERE id = md5('harness-part-lose')::uuid"
 
 # A stand-in for the archive's Storage files as restore-prod-db.sh extracts
 # them (<dir>/<bucket>/<name>), holding the fixture's logo.
@@ -211,17 +229,32 @@ check "new in live: a keep-live table gets no fingerprint"   "NOT (r -> 'new_in_
 check "keep-live tables have no live_fingerprint" \
   "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'tables') x
                WHERE (x ->> 'keep_live')::boolean AND x ? 'live_fingerprint')"
-check "access: the user added in live loses access" \
-  "r -> 'access' -> 'lose' = '[\"${NEW_USER}\"]'::jsonb"
-check "access: the user with a role only in the backup regains access" \
-  "r -> 'access' -> 'regain' = '[\"${REGAIN_USER}\"]'::jsonb"
+# The participant users are here too: linking a participant writes a
+# 'participant' user_roles row (trigger, migration 20261106120000). Compared as
+# sets, since the list is ordered by user id.
+check "access: the user added in live, and the participant linked only in live, lose access" \
+  "r -> 'access' -> 'lose' @> '[\"${NEW_USER}\", \"${PART_LOSE_USER}\"]'::jsonb
+   AND r -> 'access' -> 'lose' <@ '[\"${NEW_USER}\", \"${PART_LOSE_USER}\"]'::jsonb"
+check "access: the user with a role only in the backup, and the participant linked only there, regain access" \
+  "r -> 'access' -> 'regain' @> '[\"${REGAIN_USER}\", \"${PART_REGAIN_USER}\"]'::jsonb
+   AND r -> 'access' -> 'regain' <@ '[\"${REGAIN_USER}\", \"${PART_REGAIN_USER}\"]'::jsonb"
 check "access: the user with other roles in live is a role change, with both role lists" \
   "r -> 'access' -> 'role_changes' = '[{\"user_id\": \"${CHANGE_USER}\", \"backup_roles\": [\"tenant_admin\"], \"live_roles\": [\"official\"]}]'::jsonb"
 check "access: the official's removed membership is in event_regain, nothing in event_lose" \
   "r -> 'access' -> 'event_regain' = '[{\"user_id\": \"${OFFICIAL_USER}\", \"event_id\": \"${EVENT_A1}\"}]'::jsonb
    AND r -> 'access' -> 'event_lose' = '[]'::jsonb"
+check "access: the participant linked only in the backup is in participant_event_regain" \
+  "r -> 'access' -> 'participant_event_regain' = '[{\"user_id\": \"${PART_REGAIN_USER}\", \"event_id\": \"${EVENT_A1}\"}]'::jsonb"
+check "access: the participant linked only in live is in participant_event_lose" \
+  "r -> 'access' -> 'participant_event_lose' = '[{\"user_id\": \"${PART_LOSE_USER}\", \"event_id\": \"${EVENT_A1}\"}]'::jsonb"
+check "access: participants stay out of event_regain / event_lose (officials only)" \
+  "NOT (r -> 'access' -> 'event_regain') @> '[{\"user_id\": \"${PART_REGAIN_USER}\"}]'::jsonb
+   AND NOT (r -> 'access' -> 'event_lose') @> '[{\"user_id\": \"${PART_LOSE_USER}\"}]'::jsonb"
+check "participants: would_change is 2 (the never-linked participant is unchanged)" \
+  "$(tbl participants) ->> 'would_change' = '2'" participants
 check "official_events: would_add is 1" "$(tbl official_events) ->> 'would_add' = '1'" official_events
-check "user_roles: would_add is 2 (regain user, change user's backup role) and would_remove is 2 (new user, change user's live role)"   "$(tbl user_roles) ->> 'would_add' = '2' AND $(tbl user_roles) ->> 'would_remove' = '2'" user_roles
+check "user_roles: would_add is 3 (regain user, change user's backup role, backup-only participant) and would_remove is 3 (new user, change user's live role, live-only participant)" \
+  "$(tbl user_roles) ->> 'would_add' = '3' AND $(tbl user_roles) ->> 'would_remove' = '3'" user_roles
 check "claim_conflicts_returning is 0" "r -> 'claim_conflicts_returning' = '0'::jsonb"
 check "blocking: exactly events.harness_required" \
   "r -> 'blocking' = '[{\"table\": \"events\", \"columns\": \"harness_required\"}]'::jsonb"
