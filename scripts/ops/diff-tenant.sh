@@ -526,13 +526,18 @@ SELECT concat_ws(E'\n',
   END,
   '',
   CASE WHEN j -> 'access' IS NULL OR jsonb_typeof(j -> 'access') = 'null' THEN NULL
-       ELSE format('**Access:** %s regain, %s lose, %s change role%s.',
+       ELSE format('**Access:** %s regain, %s lose, %s change role%s%s.',
                    jsonb_array_length(j -> 'access' -> 'regain'), jsonb_array_length(j -> 'access' -> 'lose'),
                    jsonb_array_length(j -> 'access' -> 'role_changes'),
                    CASE WHEN jsonb_typeof(j -> 'access' -> 'event_regain') = 'array'
                         THEN format('; %s regain an event, %s lose an event',
                                     jsonb_array_length(j -> 'access' -> 'event_regain'),
                                     jsonb_array_length(j -> 'access' -> 'event_lose'))
+                        ELSE '' END,
+                   CASE WHEN jsonb_typeof(j -> 'access' -> 'participant_event_regain') = 'array'
+                        THEN format('; %s participants regain an event, %s participants lose an event',
+                                    jsonb_array_length(j -> 'access' -> 'participant_event_regain'),
+                                    jsonb_array_length(j -> 'access' -> 'participant_event_lose'))
                         ELSE '' END) END,
   CASE WHEN jsonb_typeof(j -> 'claim_conflicts_returning') = 'number'
        THEN format('**Claim conflicts that come back:** %s', j ->> 'claim_conflicts_returning') END,
