@@ -109,6 +109,9 @@ export const RestorePreviewReport = z.object({
   source_etag: z.string().optional(),
   archive_has_files: z.boolean().optional(),
   tables_new_in_live: csvWords,
+  // N68c: one entry per RESTORE table live has and the backup lacks (keep-live
+  // ones are skipped): exactly the tables the write empties for the tenant.
+  new_in_live_fingerprints: z.record(z.string(), z.string()).default({}),
   tables_unclassified: csvWords,
   tables_out_of_scope: csvWords,
   inbound_foreign_keys: z

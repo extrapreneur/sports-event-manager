@@ -4,6 +4,7 @@ import {
   assessSlots,
   isoWeekOf,
   parseBlobList,
+  parseRestoreSlot,
   STALE_AFTER_DAYS,
   weekCoverage,
   type WeeklySlot,
@@ -261,5 +262,54 @@ describe('weekCoverage', () => {
 
     expect(coverage.weeks.map((w) => w.slot)).toEqual([null, null, null, null])
     expect(coverage.weeks.map((w) => w.week)).toEqual([47, 46, 45, 44])
+  })
+})
+
+describe('parseRestoreSlot', () => {
+  const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
+  const restoreBlob = (name: string, meta: string) =>
+    `<Blob><Name>${name}</Name><Properties><Last-Modified>Mon, 21 Dec 2026 10:00:00 GMT</Last-Modified></Properties><Metadata>${meta}</Metadata></Blob>`
+
+  it('reads the tenant and capture time of the undo point', () => {
+    const xml = listXml(
+      restoreBlob(
+        'pre-restore.tar.gz',
+        `<tenant>${TENANT}</tenant><source>weekly-slot-2.tar.gz</source><capturedat>2026-12-21T09:30:00Z</capturedat>`
+      )
+    )
+    expect(parseRestoreSlot(xml)).toEqual({
+      tenantId: TENANT,
+      capturedAt: new Date('2026-12-21T09:30:00Z'),
+    })
+  })
+
+  it('ignores a pending snapshot and other dumps that share the prefix', () => {
+    const xml = listXml(
+      restoreBlob('pre-restore-pending.tar.gz', `<tenant>${TENANT}</tenant>`),
+      restoreBlob('pre-restore.tar.gz.bak', `<tenant>${TENANT}</tenant>`)
+    )
+    expect(parseRestoreSlot(xml)).toBeNull()
+  })
+
+  it('is null when there has been no restore', () => {
+    expect(parseRestoreSlot(listXml())).toBeNull()
+  })
+
+  it('is null when the capture time is not a date, even if Last-Modified is', () => {
+    const xml = listXml(
+      restoreBlob(
+        'pre-restore.tar.gz',
+        `<tenant>${TENANT}</tenant><capturedat>not-a-date</capturedat>`
+      )
+    )
+    expect(parseRestoreSlot(xml)).toBeNull()
+  })
+
+  it('keeps the slot but drops a tenant id that is not a uuid', () => {
+    const xml = listXml(restoreBlob('pre-restore.tar.gz', '<tenant>not-a-uuid</tenant>'))
+    expect(parseRestoreSlot(xml)).toEqual({
+      tenantId: null,
+      capturedAt: new Date('2026-12-21T10:00:00Z'),
+    })
   })
 })

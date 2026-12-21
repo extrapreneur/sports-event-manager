@@ -2,7 +2,7 @@ import type React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SystemBackupsPage from './page'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
-import { listWeeklySlots } from '@/lib/backup/list-slots'
+import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
 import { listRestorePreviews } from '@/lib/backup/restore-previews'
 import { notFound } from 'next/navigation'
 
@@ -12,6 +12,7 @@ vi.mock('@/lib/auth/tenant', () => ({
 
 vi.mock('@/lib/backup/list-slots', () => ({
   listWeeklySlots: vi.fn(),
+  readRestoreSlot: vi.fn(),
 }))
 
 vi.mock('@/lib/backup/restore-previews', () => ({
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.mocked(requireSystemAdmin).mockResolvedValue({ user: { id: 'user-1' } } as never)
   vi.mocked(listRestorePreviews).mockResolvedValue({ status: 'ok', previews: [] })
   vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'ok', slots: [] })
+  vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'ok', slot: null })
 })
 
 afterEach(() => {
@@ -216,6 +218,52 @@ describe('SystemBackupsPage', () => {
       vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
 
       expect(findByTitle(await SystemBackupsPage(), 'Restoring a tenant')).toBeDefined()
+    })
+  })
+
+  describe('restore card', () => {
+    it('points at the previews and says there is no undo point yet', async () => {
+      const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
+
+      expect(card?.note).toMatch(/^To restore a tenant, open its preview/)
+      expect(card?.facts).toEqual([{ label: 'Undo point', value: 'Empty: no restore yet' }])
+    })
+
+    it('names the tenant whose restore left the undo point', async () => {
+      vi.mocked(readRestoreSlot).mockResolvedValue({
+        status: 'ok',
+        slot: { tenantId: TENANTS[1].id, capturedAt: new Date('2026-12-21T09:30:00Z') },
+      })
+
+      const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
+
+      expect(card?.facts?.[0].value).toBe('Before the restore of Viadal, Dec 21, 09:30')
+    })
+
+    it.each([
+      ['has no tenant id', null],
+      ['names a tenant that is not in the list', '99999999-9999-4999-8999-999999999999'],
+    ])('shows a question mark when the undo point %s', async (_label, tenantId) => {
+      vi.mocked(readRestoreSlot).mockResolvedValue({
+        status: 'ok',
+        slot: { tenantId, capturedAt: new Date('2026-12-21T09:30:00Z') },
+      })
+
+      const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
+
+      expect(card?.facts?.[0].value).toBe('Before the restore of ?, Dec 21, 09:30')
+    })
+
+    it('shows no undo point where none is configured, and an error when it cannot be read', async () => {
+      vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'unconfigured' })
+      expect(findByTitle(await SystemBackupsPage(), 'Restoring a tenant')?.facts).toBeUndefined()
+
+      vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'error' })
+      expect(findByTitle(await SystemBackupsPage(), 'Restoring a tenant')?.facts?.[0]).toEqual({
+        label: 'Undo point',
+        value: 'Could not be read',
+        tone: 'error',
+      })
     })
   })
 })

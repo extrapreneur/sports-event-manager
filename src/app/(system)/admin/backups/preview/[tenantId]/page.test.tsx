@@ -4,10 +4,24 @@ import RestorePreviewPage from './page'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
 import { readRestorePreview, RestorePreviewReport } from '@/lib/backup/restore-previews'
 import { notFound } from 'next/navigation'
+import { resolveAccessNames } from '@/lib/backup/access-names'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
 
 const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
 
 vi.mock('@/lib/auth/tenant', () => ({ requireSystemAdmin: vi.fn() }))
+
+const USER_NAMED = '11111111-1111-4111-8111-111111111111'
+const USER_GONE = '22222222-2222-4222-8222-222222222222'
+const EVENT = '44444444-4444-4444-8444-444444444444'
+
+vi.mock('@/lib/backup/access-names', () => ({
+  resolveAccessNames: vi.fn(async () => ({
+    users: new Map([['11111111-1111-4111-8111-111111111111', 'Anna Andersson']]),
+    events: new Map([['44444444-4444-4444-8444-444444444444', 'Viadal 2027']]),
+    failed: false,
+  })),
+}))
 
 vi.mock('@/lib/backup/restore-previews', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/backup/restore-previews')>()),
@@ -166,5 +180,193 @@ describe('RestorePreviewPage', () => {
     render(await RestorePreviewPage({ params }))
 
     expect(screen.getByText(/could not be read/)).toBeTruthy()
+  })
+
+  describe('restore section', () => {
+    /** The current report shape: what the restore workflow accepts. */
+    const ready = {
+      ...report,
+      slot: '2 (ISO week 50, captured 2026-12-13T09:12:00Z)',
+      source: 'weekly-slot-2.tar.gz',
+      source_etag: '0x8DE1A2B3C4D5E6F',
+      tables_new_in_live: ['admin_guide_dismissals', 'task_items'],
+      new_in_live_fingerprints: { task_items: 'aa' },
+      access: {
+        regain: [USER_NAMED, USER_GONE],
+        lose: [],
+        role_changes: [],
+        event_regain: [{ user_id: USER_NAMED, event_id: EVENT }],
+        event_lose: [],
+        participant_event_regain: null,
+        participant_event_lose: [],
+      },
+      claim_conflicts_returning: 2,
+      blocking: [],
+      files: [{ bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 }],
+      archive_has_files: true,
+    }
+
+    it('only asks for a new preview when the stored one is from an older version', async () => {
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/from an older version/)).toBeTruthy()
+      expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('refuses when live has columns the backup cannot fill', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: { ...ready, blocking: [{ table: 'events', columns: ['needed_a'] }] },
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/cannot fill: events\.needed_a/)).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('gives the workflow inputs and links to the restore workflow', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/for slot 2, week 50, taken Dec 13, 09:12 UTC/)).toBeTruthy()
+      expect(screen.getByText('source').nextSibling?.textContent).toBe('2')
+      expect(screen.getByText('tenant_id').nextSibling?.textContent).toBe(TENANT)
+      expect(screen.getByText('tenant_name').nextSibling?.textContent).toBe('Micke testar')
+      expect(
+        screen.getByRole('link', { name: /Open the restore workflow/ }).getAttribute('href')
+      ).toMatch(/actions\/workflows\/restore-tenant\.yml$/)
+    })
+
+    it('counts access changes in three rows, like the tables card', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+
+      render(await RestorePreviewPage({ params }))
+
+      const rows = within(screen.getByRole('heading', { name: '3 access changes' }).parentElement!)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent)
+      expect(rows).toEqual([
+        'tenant accesspeople who get access back +2people who lose access −0people whose role changes ~0',
+        'event access (officials)people who get access back +1people who lose access −0',
+        'event access (participants)+?people who lose access −0',
+      ])
+    })
+
+    it('titles the access card with the number of changes, like the tables card', async () => {
+      const none = {
+        ...ready,
+        access: {
+          ...ready.access!,
+          regain: [],
+          lose: [],
+          role_changes: [],
+          event_regain: [],
+          event_lose: [],
+          participant_event_regain: [],
+          participant_event_lose: [],
+        },
+      }
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: none })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByRole('heading', { name: 'No access changes' })).toBeTruthy()
+      expect(screen.queryByText(/Who gains or loses access/)).toBeNull()
+    })
+
+    it('lists the changes by name, folded, at the end of the restore section', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+
+      render(await RestorePreviewPage({ params }))
+
+      const summary = screen.getByText('Who gains or loses access (3)')
+      const details = summary.closest('details')!
+      expect(details.open).toBe(false)
+      expect(summary.textContent).toContain('Use this list after the restore: add back anyone')
+      expect(
+        within(details)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent)
+      ).toEqual([
+        'Anna Anderssongets access back',
+        'No name in live (id 22222222)gets access back',
+        'Anna Anderssongets Viadal 2027 back',
+      ])
+      const link = screen.getByRole('link', { name: /Open the restore workflow/ })
+      expect(link.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('leaves the preview part above the restore section unchanged', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+
+      render(await RestorePreviewPage({ params }))
+
+      const tables = screen.getByRole('heading', { name: '3 tables would change' })
+      const access = screen.getByRole('heading', { name: '3 access changes' })
+      const restore = screen.getByRole('heading', { name: 'Restore this tenant' })
+      expect(
+        tables.compareDocumentPosition(restore) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(tables.parentElement!.contains(access)).toBe(false)
+      expect(restore.parentElement!.contains(access)).toBe(true)
+    })
+
+    it('blocks the restore when the tenant is gone from live, even if the report says otherwise', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+      vi.mocked(createSupabaseServerClient).mockResolvedValueOnce({
+        from: () => ({
+          select: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+          }),
+        }),
+      } as never)
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/The tenant no longer exists in live prod/)).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('looks up names for every id the access lists hold, in a fixed order', async () => {
+      const U = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`
+      const E = (n: number) => `bbbbbbbb-0000-4000-8000-00000000000${n}`
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: {
+          ...ready,
+          access: {
+            regain: [U(1), U(2)],
+            lose: [U(3)],
+            role_changes: [{ user_id: U(4), backup_roles: ['official'], live_roles: [] }],
+            event_regain: [{ user_id: U(5), event_id: E(1) }],
+            event_lose: [{ user_id: U(6), event_id: E(2) }],
+            participant_event_regain: [{ user_id: U(7), event_id: E(3) }],
+            participant_event_lose: [{ user_id: U(8), event_id: E(4) }],
+          },
+        },
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      // accessIds does not dedupe: ids come out in list order.
+      expect(resolveAccessNames).toHaveBeenCalledWith(
+        TENANT,
+        [U(1), U(2), U(3), U(4), U(5), U(6), U(7), U(8)],
+        [E(1), E(2), E(3), E(4)]
+      )
+    })
+
+    it('says which tables will be emptied, leaving keep-live tables out', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/will be emptied for this tenant: task_items\.$/)).toBeTruthy()
+      expect(screen.getByText('2 claim conflicts come back as pending.')).toBeTruthy()
+      expect(screen.getByText('avatars: 1 of 3 files is missing live.')).toBeTruthy()
+    })
   })
 })

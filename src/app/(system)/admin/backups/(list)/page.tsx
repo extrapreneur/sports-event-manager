@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
-import { listWeeklySlots } from '@/lib/backup/list-slots'
+import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
 import { assessSlots, isoWeekOf, weekCoverage, type WeeklySlot } from '@/lib/backup/weekly-slots'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
@@ -9,6 +9,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { StatusCard } from '../../health/_components/status-card'
 import { relativeTime } from '../../health/_lib/relative-time'
 import { RestorePreviewsCard, type PreviewRow } from '../_components/restore-previews-card'
+import { PREVIEW_WORKFLOW, RESTORE_WORKFLOW } from '../_components/workflow-links'
 
 // N25 step 1 (SYS-04): which weekly prod backups exist to restore from.
 //
@@ -18,11 +19,10 @@ import { RestorePreviewsCard, type PreviewRow } from '../_components/restore-pre
 // nothing showed it.
 //
 // N25 step 2 adds the restore previews: one row per tenant with its newest
-// preview (run in GitHub, stored privately; see restore-previews.ts). Writing
-// a tenant back is step 3 and is not built; the note points at the manual path.
-
-const PREVIEW_WORKFLOW =
-  'https://github.com/extrapreneur/sports-event-manager/actions/workflows/restore-tenant-diff.yml'
+// preview (run in GitHub, stored privately; see restore-previews.ts).
+//
+// N68f: a restore starts from a tenant's preview page. The restore card here
+// only points there and shows the undo point the last restore left.
 
 const OP = 'GET /admin/backups'
 
@@ -34,9 +34,10 @@ export default async function SystemBackupsPage() {
   const t = await getServerTranslation(language, 'admin')
   const now = new Date()
   const supabase = await createSupabaseServerClient()
-  const [listing, previews, tenantsResult] = await Promise.all([
+  const [listing, previews, restoreSlot, tenantsResult] = await Promise.all([
     listWeeklySlots(OP),
     listRestorePreviews(),
+    readRestoreSlot(OP),
     // Three tenants in prod today; the ceiling only guards against surprises.
     supabase.from('tenants').select('id, name').order('name').range(0, 199),
   ])
@@ -81,6 +82,28 @@ export default async function SystemBackupsPage() {
     hourCycle: 'h23',
     timeZone: 'UTC',
   })
+  const tenantNames = new Map((tenantsResult.data ?? []).map((tenant) => [tenant.id, tenant.name]))
+  const undoPoint =
+    restoreSlot.status === 'unconfigured'
+      ? null
+      : restoreSlot.status === 'error'
+        ? {
+            label: t('backups.undoPoint'),
+            value: t('backups.undoPointFailed'),
+            tone: 'error' as const,
+          }
+        : {
+            label: t('backups.undoPoint'),
+            value: restoreSlot.slot
+              ? t('backups.undoPointBefore', {
+                  tenant:
+                    (restoreSlot.slot.tenantId && tenantNames.get(restoreSlot.slot.tenantId)) ??
+                    '?',
+                  time: absolute.format(restoreSlot.slot.capturedAt),
+                })
+              : t('backups.undoPointEmpty'),
+          }
+
   const describe = (slot: WeeklySlot) =>
     `${slot.name.replace(/^weekly-slot-(\d+)\.tar\.gz$/, 'slot $1')} · ${absolute.format(slot.capturedAt)}`
 
@@ -127,8 +150,10 @@ export default async function SystemBackupsPage() {
 
         <StatusCard
           title={t('backups.restoreTitle')}
-          note={t('backups.restoreNote')}
+          facts={undoPoint ? [undoPoint] : undefined}
+          note={`${t('backups.restoreNote')}${undoPoint ? ` ${t('backups.timesUtc')}` : ''}`}
           links={[
+            { label: t('backups.restoreWorkflow'), href: RESTORE_WORKFLOW },
             {
               label: t('backups.runbook'),
               href: 'https://github.com/extrapreneur/sports-event-manager/blob/main/docs/ops/backup-and-restore.md',
