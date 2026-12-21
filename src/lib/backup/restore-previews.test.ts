@@ -236,6 +236,32 @@ describe('readRestorePreview', () => {
     expect(needsNewPreview(r)).toBe(false)
   })
 
+  it('reads the optional files_restore counts (N68e), null when absent', async () => {
+    const counts = {
+      uploaded: 4,
+      already_live: 2,
+      skipped_gdpr: 1,
+      missing_from_backup: 0,
+      failed: 0,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json(n68bReport({ files_restore: counts })))
+    )
+    const withCounts = await readRestorePreview(TENANT)
+    expect(withCounts.status).toBe('ok')
+    if (withCounts.status !== 'ok') return
+    expect(withCounts.report.files_restore).toEqual(counts)
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport())))
+    const without = await readRestorePreview(TENANT)
+    expect(without.status).toBe('ok')
+    if (without.status !== 'ok') return
+    expect(without.report.files_restore).toBeNull()
+    // A report without the block is still a usable preview.
+    expect(needsNewPreview(without.report)).toBe(false)
+  })
+
   it.each(['source', 'access', 'claim_conflicts_returning', 'blocking', 'files', 'source_etag'])(
     'needs a new preview when %s is missing',
     async (field) => {

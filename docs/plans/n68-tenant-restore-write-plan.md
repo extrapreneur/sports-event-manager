@@ -378,6 +378,13 @@ every foreign key, column defaults and identity/generated columns, and the
   Reported as "skipped: due for GDPR removal".
 - Runs after the DB commit (storage is not transactional); a partial upload is reported,
   not rolled back. Skipped for a pre-restore snapshot (no `storage/` folder).
+- **Built (2026-12-21):** the workflow step runs after the undo point is saved and before
+  the re-diff and the delete of the local storage folder, only after a committed real run
+  (decision 1). The log holds counts only; the path list goes to the private blob
+  `restore-errors/files-<tenant-id>.txt`; the counts are merged into the stored report as
+  `files_restore` (`files` was already taken by the preview's per-bucket check), read
+  optionally by `restore-previews.ts`, null when absent (decision 2). A partial upload
+  fails the job without retrying (decision 3).
 - **DB change:** none.
 - **Local test:** upload to the local stack's storage, delete, run the script.
 - **Depends on:** N68d.

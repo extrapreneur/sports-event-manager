@@ -216,9 +216,18 @@ jobs:
           TARGET_DB_URL: ${{ secrets.RESTORE_DB_URL }}
           TENANT_ID: ${{ inputs.tenant_id }}
           TENANT_NAME: ${{ inputs.tenant_name }}
+          # N68e: the file step needs these after the commit. Checked here
+          # for the same reason as TARGET_DB_URL.
+          DRY_RUN: ${{ inputs.dry_run }}
+          FILES_API_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          FILES_API_KEY: ${{ secrets.PROD_SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
           [ -n "$TARGET_DB_URL" ] || { echo "::error::RESTORE_DB_URL is not set on the tenant-restore environment"; exit 1; }
+          if [ "$DRY_RUN" != "true" ]; then
+            [ -n "$FILES_API_URL" ] || { echo "::error::PROD_SUPABASE_URL is not set (repository secret)"; exit 1; }
+            [ -n "$FILES_API_KEY" ] || { echo "::error::PROD_SUPABASE_SERVICE_ROLE_KEY is not set (repository secret)"; exit 1; }
+          fi
           # READ ONLY: Postgres itself refuses a write here.
           if ! LIVE_NAME=$(psql "$LIVE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -v tid="$TENANT_ID" \
             2>"$RUNNER_TEMP/name-stderr.txt" <<'SQL'
@@ -417,6 +426,61 @@ jobs:
           echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "Undo point saved as pre-restore.tar.gz."
 
+      - name: Restore the tenant's files
+        id: files
+        # After the commit and the undo point, before the diff: the stored
+        # report then reflects the uploaded files. Not for an undo (the
+        # pre-restore archive has no Storage files).
+        if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' && !cancelled() && !startsWith(steps.preview.outputs.blob, 'pre-restore') }}
+        env:
+          LIVE_DB_URL: ${{ secrets.PROD_DB_URL }}
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PROD_SUPABASE_SERVICE_ROLE_KEY }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+        run: |
+          STORAGE_DIR=$(find . -maxdepth 1 -type d -name 'restored-storage-*' | head -n1)
+          if [ -z "$STORAGE_DIR" ]; then
+            echo "The archive has no Storage files; no files were restored."
+            exit 0
+          fi
+          OUTDIR="$RUNNER_TEMP/files-out"
+          mkdir -p "$OUTDIR"
+          # Storage is not transactional: the database already committed, so
+          # a partial upload is reported, never rolled back. The script's
+          # output is counts only; the path list goes to the private
+          # restore-errors container (public repo, B54).
+          set +e
+          scripts/ops/restore-tenant-files.sh "$LIVE_DB_URL" "$TENANT_ID" "$STORAGE_DIR" "$OUTDIR" \
+            >"$RUNNER_TEMP/files-stdout.txt" 2>"$RUNNER_TEMP/files-stderr.txt"
+          CODE=$?
+          set -e
+          if [ -s "$OUTDIR/files.json" ]; then
+            jq -r '"Files: uploaded \(.uploaded), already live \(.already_live), skipped (due for GDPR removal) \(.skipped_gdpr), missing from backup \(.missing_from_backup), failed \(.failed)."' "$OUTDIR/files.json"
+          fi
+          if [ -s "$OUTDIR/files-paths.txt" ]; then
+            az storage container create --connection-string "$BLOB_CONN_STR" \
+              --name restore-errors --public-access off --only-show-errors >/dev/null
+            az storage blob upload --connection-string "$BLOB_CONN_STR" \
+              --container-name restore-errors \
+              --name "files-${TENANT_ID}.txt" \
+              --file "$OUTDIR/files-paths.txt" \
+              --content-type text/plain \
+              --overwrite --only-show-errors >/dev/null
+            echo "File list stored privately: container restore-errors, blob files-<tenant-id>.txt."
+          fi
+          case "$CODE" in
+            0) ;;
+            4)
+              echo "::error::Some files could not be uploaded. The database restore committed and is not affected. Run the restore again for the missing files, or upload them by hand. Details: container restore-errors."
+              exit 1
+              ;;
+            *)
+              echo "::error::The file restore failed (exit ${CODE}). The database restore committed. Details: container restore-errors."
+              exit 1
+              ;;
+          esac
+
       - name: Diff the tenant against prod again (read-only)
         id: rediff
         if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' && !cancelled() }}
@@ -457,6 +521,14 @@ jobs:
           SOURCE: ${{ steps.preview.outputs.blob }}
           SOURCE_ETAG: ${{ steps.preview.outputs.etag }}
         run: |
+          # N68e: the file counts go into the report the page reads, as
+          # files_restore (`files` is already the preview's per-bucket check).
+          # Absent when no files step ran (an undo, or an archive without files).
+          if [ -s "$RUNNER_TEMP/files-out/files.json" ]; then
+            jq --slurpfile f "$RUNNER_TEMP/files-out/files.json" '. + {files_restore: $f[0]}' \
+              report/report.json >report/report.merged.json
+            mv report/report.merged.json report/report.json
+          fi
           # Replaces the preview: the old one described live before the
           # restore, and its fingerprints no longer match live.
           az storage blob upload --connection-string "$BLOB_CONN_STR" \
@@ -508,6 +580,7 @@ jobs:
           WRITE_CODE: ${{ steps.write.outputs.code }}
           PROMOTE_OUTCOME: ${{ steps.promote.outcome }}
           PROMOTED: ${{ steps.promote.outputs.promoted }}
+          FILES_OUTCOME: ${{ steps.files.outcome }}
           REDIFF_OUTCOME: ${{ steps.rediff.outcome }}
           STILL: ${{ steps.rediff.outputs.still }}
         run: |
@@ -547,13 +620,14 @@ jobs:
             echo "snapshot: ${SNAPSHOT_OUTCOME:-not run}"
             echo "write: ${WRITE_OUTCOME:-not run} (exit ${WRITE_CODE:-none})"
             echo "promote: ${PROMOTE_OUTCOME:-not run}"
+            echo "files: ${FILES_OUTCOME:-not run}"
             echo "diff after: ${REDIFF_OUTCOME:-not run} (tables still differing: ${STILL:-n/a})"
             echo
           } >"$OUT"
           CAPTURED=0
-          for STEP in name download restore snapshot write-stdout write-stderr diff; do
+          for STEP in name download restore snapshot write-stdout write-stderr files-stdout files-stderr diff; do
             F="$RUNNER_TEMP/${STEP}-stderr.txt"
-            case "$STEP" in write-*) F="$RUNNER_TEMP/${STEP}.txt" ;; esac
+            case "$STEP" in write-* | files-*) F="$RUNNER_TEMP/${STEP}.txt" ;; esac
             [ -s "$F" ] || continue
             CAPTURED=1
             { echo "== ${STEP}"; cat "$F"; echo; } >>"$OUT"
