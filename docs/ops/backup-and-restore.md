@@ -651,8 +651,10 @@ secret of that environment only, so no other workflow can reach it.
    log shows counts only; the path list is the blob `files-<tenant-id>.txt` in
    `restore-errors`. The counts are also stored in the new report as
    `files_restore`. If some uploads fail, the database stays restored and the
-   run fails: run the restore again for the missing ones. Skipped when the
-   source is `pre-restore` (an undo has no files).
+   run fails: upload the missing files by hand (the path list shows which).
+   Do not rerun the restore for them: a rerun takes a new snapshot that
+   replaces the undo point. Skipped when the source is `pre-restore` (an
+   undo has no files).
 8. Diffs the tenant again and stores that report as the tenant's new preview.
 9. Fails if a restore table still differs from the backup (see below).
 
