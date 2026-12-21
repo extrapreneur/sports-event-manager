@@ -82,6 +82,32 @@ export function parseBlobList(xml: string): WeeklySlot[] {
   return slots
 }
 
+export interface RestoreSlot {
+  /** The tenant whose restore took this snapshot; null if the metadata lacks a uuid. */
+  tenantId: string | null
+  capturedAt: Date
+}
+
+const RESTORE_SLOT = 'pre-restore.tar.gz'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * N68f: the undo point, pre-restore.tar.gz, from the same List Blobs response
+ * shape. Only that exact name: pre-restore-pending.tar.gz is an unfinished
+ * restore, and manual dumps may share the prefix. Null when there is none.
+ */
+export function parseRestoreSlot(xml: string): RestoreSlot | null {
+  for (const [, block] of xml.matchAll(/<Blob>([\s\S]*?)<\/Blob>/g)) {
+    if (tag(block, 'Name') !== RESTORE_SLOT) continue
+    const captured = tag(block, 'capturedat') ?? tag(block, 'Last-Modified')
+    const capturedAt = captured ? new Date(captured) : null
+    if (!capturedAt || Number.isNaN(capturedAt.getTime())) return null
+    const tenant = tag(block, 'tenant')
+    return { tenantId: tenant && UUID.test(tenant) ? tenant : null, capturedAt }
+  }
+  return null
+}
+
 export function assessSlots(slots: WeeklySlot[], now: Date): SlotAssessment {
   const sorted = [...slots].sort((a, b) => b.capturedAt.getTime() - a.capturedAt.getTime())
   const newest = sorted[0] ?? null

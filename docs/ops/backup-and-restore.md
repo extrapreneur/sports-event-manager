@@ -25,7 +25,7 @@ would still have worked.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backup at least once per day        | **Met** — Supabase Pro, daily, automatic                                                                                                                                                                                                                                                         |
 | Kept 30 days                        | **Met for the database** — 7 days daily (Supabase) + 4 weekly slots (~28 days). **Partly met for Storage files**: the weekly slots carry them from ISO week 44; Supabase's daily backups never do (§7).                                                                                          |
-| System admin can restore one tenant | **Not met** — the restore exists as a GitHub workflow (§6.2) but is dry run only until N68f (no in-app restore section yet)                                                                                                                                                                      |
+| System admin can restore one tenant | **Built, not met yet** — from the tenant's preview page, through the restore workflow (§6.2). Met once N68f is in prod and a first restore has run; until then dry run only                                                                                                                      |
 | Restore has been tested             | **Partly** — snapshot path (Del 5, 2026-09-07) and weekly slot (Del 6, 2026-10-19) both rehearsed against a local stack, the latter finding a bug that made the restore script fail outright. The dashboard restore (§4) has been read through but never run: running it means overwriting prod. |
 
 Two layers, with deliberately different shapes:
@@ -369,9 +369,10 @@ Backups (`/admin/backups`, SYS-04):**
    token as the freshness alert (§4c) and shows, for each of the last four ISO
    weeks, which slot holds it, or that the week has no backup at all.
 2. Run a read-only preview of that slot for the tenant (below).
-3. Restore: the workflow _Tenant restore (writes to prod)_ (§6.2), behind an
-   approval, with a snapshot of all of prod taken right before the write as
-   the undo point.
+3. Restore: open the tenant's preview and follow _Restore this tenant_ at
+   the bottom (N68f). It links to the workflow _Tenant restore (writes to
+   prod)_ (§6.2), which runs behind an approval, with a snapshot of all of
+   prod taken right before the write as the undo point.
 
 **Why not a full restore?** A full restore to fix one tenant discards every
 other tenant's writes since the backup point. With three tenants in prod
@@ -408,6 +409,39 @@ come back, live columns the restore cannot fill (NOT NULL, no default, not in
 the backup), and per bucket how many files the restored rows refer to, how
 many of those are missing live and how many are missing from the archive.
 Reports stored before N68d still open, but a restore needs a new preview.
+
+**The restore section (N68f).** At the bottom of the preview page, _Restore
+this tenant_ shows that report in words, read it before every run. Under the
+title, which slot the preview is for and how old it is. Then, one card per
+part, top to bottom:
+
+- **Access**, titled with the number of changes ("3 access changes", or "No
+  access changes"): counts of people who get access back (+), lose it (−) or
+  change role (~), for tenant access, officials' events and participants'
+  events.
+- warnings: claim conflicts that come back as pending, restore tables that
+  did not exist in the backup's week and **will be emptied** for the tenant
+  (`new_in_live_fingerprints` in the report).
+- **Files**: per bucket, files missing live and missing from the backup, and
+  after a real restore, what the file step did.
+- the three workflow inputs to enter (`source`, `tenant_id`, `tenant_name`)
+  and a link to the workflow.
+- **Who gains or loses access (n)**, closed by default: one row per change,
+  by name. Use it after the restore to add back anyone who lost access but
+  should have it, and remove anyone who got access back but should not (N68
+  decision 5). Names come from live at display time; someone with no live row
+  left (often a removed official) shows as "No name in live (id …)".
+
+When the restore would refuse the preview anyway, the section shows only the
+reason and _Run a new preview_: a report from before N68d, a tenant deleted
+since, live columns the backup cannot fill, tables not yet classified in
+`supabase/tenant-restore-tables.txt`, or a source the workflow does not
+offer. The page never starts anything (N68 option C).
+
+The Backups page shows the **undo point** in the _Restoring a tenant_ card:
+`Before the restore of <tenant>, <time>` from `pre-restore.tar.gz`'s metadata,
+or "Empty: no restore yet". It is listed through the same list-only token as
+the weekly slots, but apart from them, so the freshness alert never counts it.
 
 **What a restore does with each table** is decided in
 `supabase/tenant-restore-tables.txt`: `restore` (the tenant's rows become the
@@ -583,8 +617,9 @@ Workflow _Tenant restore (writes to prod)_,
 against prod, behind an approval, with the pre-restore snapshot as the undo
 point.
 
-**No real restore before N68f.** Until the preview page shows who regains or
-loses access and which tables will be emptied, only run it as a dry run.
+**No real restore before N68f is in prod.** Until the preview page in prod
+shows who regains or loses access and which tables will be emptied (§6, _The
+restore section_), only run it as a dry run.
 Files (avatars, logos, info images) are uploaded by the run itself since N68e
 (step 7 below). That uses the repository secrets `PROD_SUPABASE_URL` and
 `PROD_SUPABASE_SERVICE_ROLE_KEY`, the same ones `weekly-db-backup.yml` uses.
@@ -592,9 +627,9 @@ A job in an environment also gets the repository's secrets, so nothing is
 copied into `tenant-restore`. A real run stops at the name check when either
 is missing, before anything is written.
 
-#### Until N68f: the manual path
+#### Until N68f is in prod: the manual path
 
-If a single tenant needs recovering before N68f:
+If a single tenant needs recovering before N68f is in prod:
 
 1. Restore the backup into a **separate** Supabase project or a local stack,
    not over prod. `scripts/ops/restore-prod-db.sh` is built for exactly this
@@ -605,17 +640,15 @@ If a single tenant needs recovering before N68f:
    numbers): never commit it, push it or put it in a PR — the repository is
    public. Review it privately, apply it, then delete the file.
 
-This section is removed in N68f, together with the note on the Backups page
-that points to it.
+Delete this section once N68f is in prod.
 
 **Click path:**
 
 - System admin → Backups → _Restore previews_ → run a preview of the slot for
-  the tenant → open it and read it.
-- GitHub → Actions → _Tenant restore (writes to prod)_ → Run workflow, on
-  `main`.
-- Pick the same slot as the preview, paste the tenant id, type the tenant's
-  name exactly as in the app. Leave _Dry run_ ticked the first time.
+  the tenant → open it and read it, down to _Restore this tenant_.
+- Click _Open the restore workflow in GitHub_ → Run workflow, on `main`.
+- Enter the three values the section shows: `source`, `tenant_id`,
+  `tenant_name`. Leave _Dry run_ ticked the first time.
 - The run waits for approval. Approve it, same as a prod deploy.
 - The dry run passes → run it again with _Dry run_ unticked.
 - When it is done, the Backups page shows the new preview: nothing left to
@@ -793,7 +826,7 @@ and the diff; only `RESTORE_DB_URL` writes.
   rehearsal on 2026-11-16 found two of four slots missing. It covers only
   the weekly slots. Supabase's daily backups are still unmonitored (see the
   last item).
-- **Per-tenant restore is dry run only until N68f.** §6.2.
+- **Per-tenant restore is dry run only until N68f is in prod.** §6.2.
 - **Storage files are not in Supabase's own backups** — only in ours, and
   only from ISO week 44 onward. A Supabase scheduled backup (§4) contains the
   `storage.objects` metadata rows, never the files; restoring from the

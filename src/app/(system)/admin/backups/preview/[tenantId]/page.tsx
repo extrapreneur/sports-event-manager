@@ -2,11 +2,18 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { AppCard } from '@/components/ui/app-card'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
-import { readRestorePreview, type TableDiff } from '@/lib/backup/restore-previews'
+import { resolveAccessNames, type AccessNames } from '@/lib/backup/access-names'
+import {
+  readRestorePreview,
+  type RestorePreviewReport,
+  type TableDiff,
+} from '@/lib/backup/restore-previews'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { relativeTime } from '../../../health/_lib/relative-time'
+import { Notice } from '../../_components/notice'
+import { driftList, missingUsersList, RestoreSection } from '../../_components/restore-section'
 
 // N25 step 2: one tenant's restore preview — what restoring it from a weekly
 // backup would do to live prod, as written by restore-tenant-diff.yml. Counts,
@@ -34,8 +41,15 @@ export default async function RestorePreviewPage({ params }: Props) {
     supabase.from('tenants').select('name').eq('id', tenantId).maybeSingle(),
   ])
   if (read.status === 'not-found' || read.status === 'unconfigured') notFound()
+  if (tenantResult.error) throw tenantResult.error
 
-  const name = tenantResult.data?.name ?? tenantId
+  const liveName = tenantResult.data?.name ?? null
+  const name = liveName ?? tenantId
+  // Names only for a report that has the access lists (N68b and later).
+  const names =
+    read.status === 'ok' && read.report.access
+      ? await resolveAccessNames(tenantId, ...accessIds(read.report))
+      : { users: new Map(), events: new Map(), failed: false }
 
   return (
     <div className="mx-auto max-w-[1240px] px-4 pb-16 pt-8 md:px-10">
@@ -48,22 +62,53 @@ export default async function RestorePreviewPage({ params }: Props) {
       <h1 className="page-title mb-2 mt-3">{t('backups.preview.title', { name })}</h1>
 
       {read.status === 'error' ? (
-        <p className="max-w-[62ch] text-sm leading-relaxed text-destructive">
+        <p className="max-w-3xl text-sm leading-relaxed text-destructive">
           {t('backups.preview.readFailed')}
         </p>
       ) : (
-        <PreviewBody report={read.report} t={t} language={language} />
+        <PreviewBody
+          report={read.report}
+          tenantName={liveName}
+          names={names}
+          t={t}
+          language={language}
+        />
       )}
     </div>
   )
 }
 
+/** Every user id and event id the access lists name, for one name lookup. */
+function accessIds(report: RestorePreviewReport): [string[], string[]] {
+  const a = report.access
+  if (!a) return [[], []]
+  const pairs = [
+    ...(a.event_regain ?? []),
+    ...(a.event_lose ?? []),
+    ...(a.participant_event_regain ?? []),
+    ...(a.participant_event_lose ?? []),
+  ]
+  return [
+    [
+      ...a.regain,
+      ...a.lose,
+      ...a.role_changes.map((r) => r.user_id),
+      ...pairs.map((p) => p.user_id),
+    ],
+    pairs.map((p) => p.event_id),
+  ]
+}
+
 function PreviewBody({
   report,
+  tenantName,
+  names,
   t,
   language,
 }: {
-  report: Extract<Awaited<ReturnType<typeof readRestorePreview>>, { status: 'ok' }>['report']
+  report: RestorePreviewReport
+  tenantName: string | null
+  names: AccessNames
   t: Awaited<ReturnType<typeof getServerTranslation>>
   language: string
 }) {
@@ -72,14 +117,13 @@ function PreviewBody({
   const changed = report.tables.filter((d) => differs(d) && !d.keep_live)
   const kept = report.tables.filter((d) => differs(d) && d.keep_live)
   const unchanged = report.tables.filter((d) => !differs(d))
-  const drift = report.tables.filter(
-    (d) => d.columns_only_in_live.length > 0 || d.columns_only_in_backup.length > 0
-  )
+  const drift = driftList(report)
+  const missingUsers = missingUsersList(report)
   const when = relativeTime(report.generated_at, language)
 
   return (
     <>
-      <p className="mb-6 max-w-[62ch] text-sm leading-relaxed text-ink-label">
+      <p className="mb-6 max-w-3xl text-sm leading-relaxed text-ink-label">
         {t('backups.preview.subtitle', {
           slot: report.slot || '?',
           when: when ?? report.generated_at,
@@ -119,13 +163,9 @@ function PreviewBody({
           </AppCard>
         )}
 
-        {report.missing_users.length > 0 && (
+        {missingUsers && (
           <Notice tone="warning">
-            {t('backups.preview.missingUsers', {
-              list: report.missing_users
-                .map((m) => `${m.table}.${m.column} (${m.missing_users})`)
-                .join(', '),
-            })}
+            {t('backups.preview.missingUsers', { list: missingUsers })}
           </Notice>
         )}
 
@@ -135,20 +175,7 @@ function PreviewBody({
           </Notice>
         )}
 
-        {drift.length > 0 && (
-          <Notice tone="warning">
-            {t('backups.preview.drift', {
-              list: drift
-                .map((d) =>
-                  [
-                    ...d.columns_only_in_live.map((c) => `+${d.table}.${c}`),
-                    ...d.columns_only_in_backup.map((c) => `−${d.table}.${c}`),
-                  ].join(', ')
-                )
-                .join(', '),
-            })}
-          </Notice>
-        )}
+        {drift && <Notice tone="warning">{t('backups.preview.drift', { list: drift })}</Notice>}
 
         {report.inbound_foreign_keys.length > 0 && (
           <Notice tone="warning">
@@ -169,6 +196,15 @@ function PreviewBody({
             {t('backups.preview.outOfScope', { list: report.tables_out_of_scope.join(', ') })}
           </p>
         </AppCard>
+
+        <RestoreSection
+          report={report}
+          tenantName={tenantName}
+          names={names}
+          previewedWhen={when ?? report.generated_at}
+          language={language}
+          t={t}
+        />
 
         <p className="text-xs leading-relaxed text-ink-faint">
           {t('backups.preview.nothingWritten')}
@@ -227,21 +263,5 @@ function Count({ n, sign, label }: { n?: number; sign: string; label: string }) 
       {sign}
       {n ?? 0}
     </span>
-  )
-}
-
-// Same notice treatment as the privacy page's (pending tint) for warnings, so
-// "read this before restoring" looks like it does elsewhere in the app.
-function Notice({ tone, children }: { tone: 'warning' | 'error'; children: React.ReactNode }) {
-  return (
-    <div
-      className={`rounded-card border-1 px-5 py-4 text-sm leading-relaxed ${
-        tone === 'error'
-          ? 'border-destructive/30 bg-destructive/5 text-destructive'
-          : 'border-status-pending-text/20 bg-status-pending-bg/60 text-ink'
-      }`}
-    >
-      {children}
-    </div>
   )
 }

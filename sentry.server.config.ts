@@ -22,4 +22,21 @@ Sentry.init({
   // (officials, participants, announcements). Sentry must never become a
   // second place those live.
   sendDefaultPii: false,
+  // Keeps the SAS signature in BACKUP_SLOTS_LIST_URL (list-slots.ts
+  // listWeeklySlots + readRestoreSlot, check-freshness.ts) out of breadcrumbs
+  // and spans. The custom fetch integration replaces the default one (same
+  // name); ignoreSpans drops Next.js's own `fetch GET <url>` span
+  // (patch-fetch.js names it 'fetch', method, url), anchored to a blob host.
+  integrations: [
+    Sentry.nativeNodeFetchIntegration({
+      ignoreOutgoingRequests: (url) => {
+        try {
+          return new URL(url).hostname.endsWith('.blob.core.windows.net')
+        } catch {
+          return false
+        }
+      },
+    }),
+  ],
+  ignoreSpans: [/^fetch [A-Z]+ https:\/\/[a-z0-9]+\.blob\.core\.windows\.net\//],
 })
