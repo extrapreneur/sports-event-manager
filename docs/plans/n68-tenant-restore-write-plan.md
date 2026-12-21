@@ -412,9 +412,10 @@ every foreign key, column defaults and identity/generated columns, and the
 - [ ] GitHub environment `tenant-restore`, deployments from `main` only.
 - [ ] Required reviewers as on `production`: `fridisbredis` and `eduardoOlguin`, one
       approval, "Prevent self-review" off (decision 11).
-- [ ] Environment secrets: write DB URL (direct connection or session-mode pooler, not
-      transaction mode); copy of `PROD_BLOB_CONNECTION_STRING`; `PROD_SUPABASE_URL` and the
-      service-role key (file uploads).
+- [ ] Environment secret: only `RESTORE_DB_URL`, the write DB URL (direct connection or
+      session-mode pooler, not transaction mode). The other prod secrets are repository
+      secrets the job already gets: see the runbook, docs/ops/backup-and-restore.md §6.2,
+      "Not needed in the environment". The runbook's Setup list is the current state.
 - [ ] Azure lifecycle rule on the prefixes `pre-restore.` and `pre-restore-pending.` (not the
       bare `pre-restore`, which also matches manual dumps): delete after 28 days (decision 13).
 - [ ] Check that the app's `db-snapshots` SAS can read `pre-restore.tar.gz`'s metadata.

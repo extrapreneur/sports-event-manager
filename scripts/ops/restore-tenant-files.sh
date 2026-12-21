@@ -13,7 +13,9 @@
 #   - Avatar files of rows that list_gdpr_avatar_cleanup() lists are skipped:
 #     the nightly cleanup would delete them again (N68 decision 9).
 #   - Storage is not transactional: a partial upload is reported (exit 4),
-#     never rolled back, and a rerun picks up what is still missing.
+#     never rolled back. Running this script again picks up what is still
+#     missing; rerunning the whole restore workflow does too, but its new
+#     snapshot replaces the undo point.
 #
 # USAGE:
 #   scripts/ops/restore-tenant-files.sh <live-db> <tenant-id> <storage-dir> <out-dir>
@@ -153,6 +155,10 @@ printf 'Authorization: Bearer %s\napikey: %s\n' \
 # A path is "due for GDPR removal" only when EVERY row that references it is
 # listed by list_gdpr_avatar_cleanup().
 # Output: bucket|path|gdpr (t/f), one per distinct file.
+# The output is read line by line and split on '|'. A name holding a line
+# break or a '|' could forge an extra line (image_path is free text a tenant
+# admin writes, and the (.+) captures match line breaks too), so such a name
+# is replaced by '!' here: the loop below counts it as ignored.
 # ------------------------------------------------------------------------------
 psql "$LIVE" -X -q -At -F'|' -v ON_ERROR_STOP=1 -v tid="$TENANT" -f - <<'SQL' | tr -d '\r' >"$WORK/refs"
 SET default_transaction_read_only = on;
@@ -179,11 +185,13 @@ refs AS (
   SELECT 'event-info-images', s.image_path, false
   FROM public.event_info_sections s WHERE s.tenant_id = :'tid'
 )
-SELECT bucket, name, bool_and(gdpr)
+SELECT bucket,
+       CASE WHEN name ~ '[\r\n|]' THEN '!' ELSE name END,
+       bool_and(gdpr)
 FROM refs
 WHERE coalesce(name, '') <> ''
-GROUP BY bucket, name
-ORDER BY bucket, name;
+GROUP BY 1, 2
+ORDER BY 1, 2;
 COMMIT;
 SQL
 
@@ -211,10 +219,13 @@ while IFS='|' read -r BUCKET NAME GDPR; do
   [[ -n "$BUCKET" && -n "$NAME" ]] || continue
   REF="${BUCKET}/${NAME}"
 
-  # Only this tenant's folder, and only plain path characters: the path goes
-  # into a URL and a local file name. Anything else is another tenant's file,
-  # an external URL, or not something the app writes.
-  if [[ "$NAME" != "${TENANT}/"* || "$NAME" == *".."* ||
+  # Only a known bucket and a t/f flag, only this tenant's folder, and only
+  # plain path characters: the path goes into a URL and a local file name.
+  # Anything else is another tenant's file, an external URL, or not something
+  # the app writes.
+  if [[ "$BUCKET" != "logos" && "$BUCKET" != "avatars" && "$BUCKET" != "event-info-images" ]] ||
+    [[ "$GDPR" != "t" && "$GDPR" != "f" ]] ||
+    [[ "$NAME" != "${TENANT}/"* || "$NAME" == *".."* ||
     ! "$NAME" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$ ]]; then
     IGNORED=$((IGNORED + 1))
     note "ignored" "$REF"
@@ -267,12 +278,12 @@ while IFS='|' read -r BUCKET NAME GDPR; do
   fi
 done <"$WORK/refs"
 
-printf '{"uploaded": %d, "already_live": %d, "skipped_gdpr": %d, "missing_from_backup": %d, "failed": %d}\n' \
-  "$UPLOADED" "$ALREADY_LIVE" "$SKIPPED_GDPR" "$MISSING_BACKUP" "$FAILED" >"$OUT/files.json"
+printf '{"uploaded": %d, "already_live": %d, "skipped_gdpr": %d, "missing_from_backup": %d, "failed": %d, "ignored": %d}\n' \
+  "$UPLOADED" "$ALREADY_LIVE" "$SKIPPED_GDPR" "$MISSING_BACKUP" "$FAILED" "$IGNORED" >"$OUT/files.json"
 
-echo "Files: uploaded ${UPLOADED}, already live ${ALREADY_LIVE}, skipped (due for GDPR removal) ${SKIPPED_GDPR}, missing from backup ${MISSING_BACKUP}, failed ${FAILED}, ignored (outside the tenant folder) ${IGNORED}."
+echo "Files: uploaded ${UPLOADED}, already live ${ALREADY_LIVE}, skipped (due for GDPR removal) ${SKIPPED_GDPR}, missing from backup ${MISSING_BACKUP}, failed ${FAILED}, ignored (not a plain path in the tenant folder) ${IGNORED}."
 if [[ "$FAILED" -gt 0 ]]; then
-  echo "ERROR: ${FAILED} file(s) could not be restored. The database restore is not affected. Run again to retry the missing ones." >&2
+  echo "ERROR: ${FAILED} file(s) could not be restored. The database restore is not affected. Upload the missing files by hand: a rerun of the restore workflow takes a new snapshot that replaces the undo point." >&2
   exit 4
 fi
 exit 0

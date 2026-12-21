@@ -17,11 +17,15 @@ name: 'Tenant restore (writes to prod)'
 #      live changed since the preview.
 #   5. Only if the write committed: copies the pending file over
 #      pre-restore.tar.gz (the restore slot, N68 decision 13) and deletes it.
-#   6. Diffs the tenant again, stores that as the new preview, and fails if a
+#   6. Only if the write committed, and not for an undo: uploads the Storage
+#      files the restored rows point at and that are missing live
+#      (scripts/ops/restore-tenant-files.sh, N68e). Never overwrites, never
+#      deletes.
+#   7. Diffs the tenant again, stores that as the new preview, and fails if a
 #      restore table still differs from the backup.
 #
 # dry_run (the default): steps 1, 2 and 4, with the transaction rolled back.
-# No snapshot, no promote, no new preview.
+# No snapshot, no promote, no file upload, no new preview.
 #
 # Runs in the `tenant-restore` environment: a reviewer approves before the
 # job starts (same reviewers as `production`), and the write credential,
@@ -30,7 +34,9 @@ name: 'Tenant restore (writes to prod)'
 # THIS REPO IS PUBLIC, and so are its Actions runs. Nothing prod-derived goes
 # to the log, the summary or an artifact: the tenant id and name are masked,
 # script output goes to files, and on failure those files are stored in the
-# private restore-errors container (last step, B54), as in the preview.
+# private restore-errors container (last step, B54), as in the preview. The
+# file list of step 6 (files-<tenant-id>.txt) is stored there on every real
+# run whose archive has files, not only on failure.
 
 on:
   workflow_dispatch:
@@ -456,7 +462,7 @@ jobs:
           CODE=$?
           set -e
           if [ -s "$OUTDIR/files.json" ]; then
-            jq -r '"Files: uploaded \(.uploaded), already live \(.already_live), skipped (due for GDPR removal) \(.skipped_gdpr), missing from backup \(.missing_from_backup), failed \(.failed)."' "$OUTDIR/files.json"
+            jq -r '"Files: uploaded \(.uploaded), already live \(.already_live), skipped (due for GDPR removal) \(.skipped_gdpr), missing from backup \(.missing_from_backup), failed \(.failed), ignored (not a plain path in the tenant folder) \(.ignored)."' "$OUTDIR/files.json"
           fi
           if [ -s "$OUTDIR/files-paths.txt" ]; then
             az storage container create --connection-string "$BLOB_CONN_STR" \
@@ -472,7 +478,7 @@ jobs:
           case "$CODE" in
             0) ;;
             4)
-              echo "::error::Some files could not be uploaded. The database restore committed and is not affected. Run the restore again for the missing files, or upload them by hand. Details: container restore-errors."
+              echo "::error::Some files could not be uploaded. The database restore committed and is not affected. Upload the missing files by hand: a rerun of the restore workflow takes a new snapshot that replaces the undo point. Details: container restore-errors."
               exit 1
               ;;
             *)

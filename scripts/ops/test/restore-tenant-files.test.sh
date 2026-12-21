@@ -17,6 +17,8 @@
 #      - an avatar that already exists live: untouched (content is still live's)
 #      - a path in another tenant's folder: ignored, not uploaded
 #      - an avatar of a row list_gdpr_avatar_cleanup() lists: skipped, not uploaded
+#      - an image_path with a line break that forges an avatars|<tenant>/x|f
+#        line: ignored, nothing uploaded
 #      - counts in files.json, a path list in files-paths.txt
 #   3. a rerun: nothing uploaded, both files "already live"
 #   4. a bad tenant id: refused (exit 1)
@@ -73,7 +75,7 @@ check_out() { # $1 = description, $2 = file, $3 = grep pattern
 }
 
 # The local stack's service role key (the CLI prints KEY="value" lines).
-SRK="$(supabase status -o env 2>/dev/null | tr -d '\r' | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')"
+SRK="$(supabase status -o env 2>/dev/null | tr -d '\r' | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p' || true)"
 [[ -n "${SRK}" ]] || { echo "ERROR: could not read SERVICE_ROLE_KEY from 'supabase status -o env'. Is the local stack running?" >&2; exit 1; }
 
 echo "==> Building the harness (log: setup.log)..."
@@ -97,6 +99,7 @@ LOGO="${TENANT_A}/${EVENT_A1}.png"
 AVATAR="${TENANT_A}/${OFFICIAL}/live.png"
 OUTSIDE="${TENANT_B}/outside.png"
 GDPR_AVATAR="${TENANT_A}/${GDPR_OFFICIAL}/gdpr.png"
+FORGED="${TENANT_A}/forged.png"
 
 echo "==> Preparing rows and files..."
 # An official whose user has not signed in for years and holds no admin role:
@@ -106,19 +109,24 @@ sql_live -c "INSERT INTO auth.users (id, last_sign_in_at) VALUES ('${GDPR_USER}'
       VALUES ('${GDPR_OFFICIAL}', '${TENANT_A}', '${GDPR_USER}', 'Harness gdpr official', '+46700000002', '2000-01-01',
               '${PUB}/avatars/${GDPR_AVATAR}')" \
   -c "UPDATE public.officials SET avatar_url = '${PUB}/avatars/${AVATAR}' WHERE id = '${OFFICIAL}'" \
-  -c "UPDATE public.events SET logo_url = '${PUB}/logos/${OUTSIDE}' WHERE id = '${EVENT_A2}'" >/dev/null
+  -c "UPDATE public.events SET logo_url = '${PUB}/logos/${OUTSIDE}' WHERE id = '${EVENT_A2}'" \
+  -c "INSERT INTO public.event_info_sections (tenant_id, event_id, title, image_path)
+      VALUES ('${TENANT_A}', '${EVENT_A1}', 'Harness forged line',
+              'x' || chr(10) || 'avatars|${FORGED}|f')" >/dev/null
 check "the GDPR official is listed by list_gdpr_avatar_cleanup()" \
   "$(sql_live -c "SELECT count(*) FROM public.list_gdpr_avatar_cleanup() WHERE row_id = '${GDPR_OFFICIAL}'")" "1"
 
 # The archive's files.
 mkdir -p "${OUT}/storage/logos/${TENANT_A}" "${OUT}/storage/avatars/${TENANT_A}/${OFFICIAL}" \
   "${OUT}/storage/avatars/${TENANT_A}/${GDPR_OFFICIAL}" "${OUT}/storage/logos/${TENANT_B}"
+# Without the guard, the forged line would upload this file.
+printf 'BACKUP-FORGED' >"${OUT}/storage/avatars/${FORGED}"
 printf 'BACKUP-LOGO' >"${OUT}/storage/logos/${LOGO}"
 printf 'BACKUP-AVATAR' >"${OUT}/storage/avatars/${AVATAR}"
 printf 'BACKUP-OUTSIDE' >"${OUT}/storage/logos/${OUTSIDE}"
 printf 'BACKUP-GDPR' >"${OUT}/storage/avatars/${GDPR_AVATAR}"
 
-CREATED+=("logos/${LOGO}" "avatars/${AVATAR}" "logos/${OUTSIDE}" "avatars/${GDPR_AVATAR}")
+CREATED+=("logos/${LOGO}" "avatars/${AVATAR}" "logos/${OUTSIDE}" "avatars/${GDPR_AVATAR}" "avatars/${FORGED}")
 # Start clean (a failed earlier run may have left objects), then put the
 # "live" avatar in Storage with different content.
 for o in "${CREATED[@]}"; do delete_object "$o"; done
@@ -148,9 +156,11 @@ check "missing logo: content intact" "$(object_body "logos/${LOGO}")" "BACKUP-LO
 check "existing avatar: untouched" "$(object_body "avatars/${AVATAR}")" "LIVE-AVATAR"
 check "other tenant's folder: not uploaded" "$(object_status "logos/${OUTSIDE}")" "400"
 check "GDPR avatar: not uploaded" "$(object_status "avatars/${GDPR_AVATAR}")" "400"
+check "forged line: not uploaded" "$(object_status "avatars/${FORGED}")" "400"
 check "counts" "$(cat "${OUT}/o/files.json")" \
-  '{"uploaded": 1, "already_live": 1, "skipped_gdpr": 1, "missing_from_backup": 0, "failed": 0}'
+  '{"uploaded": 1, "already_live": 1, "skipped_gdpr": 1, "missing_from_backup": 0, "failed": 0, "ignored": 2}'
 check_out "path list: uploaded logo" "${OUT}/o/files-paths.txt" "uploaded	logos/${LOGO}"
+check_out "path list: forged line ignored" "${OUT}/o/files-paths.txt" "ignored	event-info-images/!"
 check_out "path list: GDPR skip" "${OUT}/o/files-paths.txt" "skipped: due for GDPR removal	avatars/${GDPR_AVATAR}"
 check "stdout holds no path or id" "$(grep -c "${TENANT_A}" "${OUT}/2.out" || true)" "0"
 
@@ -159,7 +169,7 @@ RC=0
 "${SCRIPT}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/storage" "${OUT}/o" >"${OUT}/3.out" 2>&1 || RC=$?
 check "rerun: exit 0" "${RC}" "0"
 check "rerun: counts" "$(cat "${OUT}/o/files.json")" \
-  '{"uploaded": 0, "already_live": 2, "skipped_gdpr": 1, "missing_from_backup": 0, "failed": 0}'
+  '{"uploaded": 0, "already_live": 2, "skipped_gdpr": 1, "missing_from_backup": 0, "failed": 0, "ignored": 2}'
 
 echo "==> 4. A bad tenant id"
 RC=0

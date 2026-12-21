@@ -790,8 +790,7 @@ and the diff; only `RESTORE_DB_URL` writes.
   rehearsal on 2026-11-16 found two of four slots missing. It covers only
   the weekly slots. Supabase's daily backups are still unmonitored (see the
   last item).
-- **Per-tenant restore is dry run only until N68f** and restores no files
-  until N68e. §6.2.
+- **Per-tenant restore is dry run only until N68f.** §6.2.
 - **Storage files are not in Supabase's own backups** — only in ours, and
   only from ISO week 44 onward. A Supabase scheduled backup (§4) contains the
   `storage.objects` metadata rows, never the files; restoring from the
