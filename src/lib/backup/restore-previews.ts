@@ -86,6 +86,17 @@ const FileCheck = z.object({
   missing_from_archive: z.number().nullable(),
 })
 
+// N68e: what the file step did after a restore, written into the report that
+// is stored afterwards. Counts only: the path list stays in the private
+// restore-errors container.
+const FilesRestore = z.object({
+  uploaded: z.number(),
+  already_live: z.number(),
+  skipped_gdpr: z.number(),
+  missing_from_backup: z.number(),
+  failed: z.number(),
+})
+
 export const RestorePreviewReport = z.object({
   tenant_id: z.guid(),
   tenant_in_live: z.boolean(),
@@ -115,6 +126,10 @@ export const RestorePreviewReport = z.object({
   // Live columns the write cannot fill: NOT NULL, no default, not in the backup.
   blocking: z.array(z.object({ table: z.string(), columns: csvWords })).optional(),
   files: z.array(FileCheck).optional(),
+  // N68e. null in a preview and in a report from before N68e, or when no files
+  // step ran (an undo, an archive without Storage files). Not a reason for a
+  // new preview, so needsNewPreview does not look at it.
+  files_restore: FilesRestore.nullable().default(null),
 })
 
 export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>

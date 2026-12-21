@@ -378,6 +378,13 @@ every foreign key, column defaults and identity/generated columns, and the
   Reported as "skipped: due for GDPR removal".
 - Runs after the DB commit (storage is not transactional); a partial upload is reported,
   not rolled back. Skipped for a pre-restore snapshot (no `storage/` folder).
+- **Built (2026-12-21):** the workflow step runs after the undo point is saved and before
+  the re-diff and the delete of the local storage folder, only after a committed real run
+  (decision 1). The log holds counts only; the path list goes to the private blob
+  `restore-errors/files-<tenant-id>.txt`; the counts are merged into the stored report as
+  `files_restore` (`files` was already taken by the preview's per-bucket check), read
+  optionally by `restore-previews.ts`, null when absent (decision 2). A partial upload
+  fails the job without retrying (decision 3).
 - **DB change:** none.
 - **Local test:** upload to the local stack's storage, delete, run the script.
 - **Depends on:** N68d.
@@ -405,9 +412,10 @@ every foreign key, column defaults and identity/generated columns, and the
 - [ ] GitHub environment `tenant-restore`, deployments from `main` only.
 - [ ] Required reviewers as on `production`: `fridisbredis` and `eduardoOlguin`, one
       approval, "Prevent self-review" off (decision 11).
-- [ ] Environment secrets: write DB URL (direct connection or session-mode pooler, not
-      transaction mode); copy of `PROD_BLOB_CONNECTION_STRING`; `PROD_SUPABASE_URL` and the
-      service-role key (file uploads).
+- [ ] Environment secret: only `RESTORE_DB_URL`, the write DB URL (direct connection or
+      session-mode pooler, not transaction mode). The other prod secrets are repository
+      secrets the job already gets: see the runbook, docs/ops/backup-and-restore.md §6.2,
+      "Not needed in the environment". The runbook's Setup list is the current state.
 - [ ] Azure lifecycle rule on the prefixes `pre-restore.` and `pre-restore-pending.` (not the
       bare `pre-restore`, which also matches manual dumps): delete after 28 days (decision 13).
 - [ ] Check that the app's `db-snapshots` SAS can read `pre-restore.tar.gz`'s metadata.
