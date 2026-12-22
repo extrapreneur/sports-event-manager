@@ -1118,6 +1118,8 @@
       "age": "Previewed {{when}}. The restore refuses if live data changed since then; run a new preview in that case.",
       "blocked": {
         "old-format": "This preview is from an older version and lacks what the restore needs. Run a new preview.",
+        "slot-changed": "The backup in slot {{slot}} has changed since this preview was made. Run a new preview.",
+        "slot-unchecked": "Could not check that slot {{slot}} still holds the backup this preview saw. Reload the page, or run a new preview.",
         "tenant-gone": "The tenant no longer exists in live prod. The restore only writes back a tenant that still exists.",
         "blocking": "Live has required columns the backup cannot fill: {{list}}. The restore refuses this backup.",
         "unclassified": "Some tables are not classified. The restore refuses until supabase/tenant-restore-tables.txt lists them.",

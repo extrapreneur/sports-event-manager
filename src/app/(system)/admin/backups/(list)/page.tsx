@@ -49,7 +49,9 @@ export default async function SystemBackupsPage() {
   )
   // N98: the listing has only metadata; "Ready to restore" needs each full
   // report, read with the same rule as the preview page's restore section.
-  // Every row is a live tenant, so the tenant always exists here.
+  // Every row is a live tenant, so the tenant always exists here. The slot
+  // listings are the ones this page shows, to check each preview's ETag.
+  const listings = { weekly: listing, undo: restoreSlot }
   const tenants = tenantsResult.data ?? []
   const ready = new Set(
     (
@@ -57,7 +59,7 @@ export default async function SystemBackupsPage() {
         tenants
           .filter((tenant) => previewByTenant.has(tenant.id))
           .map(async (tenant) =>
-            isReadyToRestore(await readRestorePreview(tenant.id), true) ? tenant.id : null
+            isReadyToRestore(await readRestorePreview(tenant.id), true, listings) ? tenant.id : null
           )
       )
     ).filter((id) => id !== null)

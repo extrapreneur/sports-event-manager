@@ -6,6 +6,7 @@ import { readRestorePreview, RestorePreviewReport } from '@/lib/backup/restore-p
 import { notFound } from 'next/navigation'
 import { resolveAccessNames } from '@/lib/backup/access-names'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
 
 const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
 
@@ -26,6 +27,11 @@ vi.mock('@/lib/backup/access-names', () => ({
 vi.mock('@/lib/backup/restore-previews', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/backup/restore-previews')>()),
   readRestorePreview: vi.fn(),
+}))
+
+vi.mock('@/lib/backup/list-slots', () => ({
+  listWeeklySlots: vi.fn(),
+  readRestoreSlot: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -106,6 +112,19 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(requireSystemAdmin).mockResolvedValue({ user: { id: 'user-1' } } as never)
   vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report })
+  // N98: slot 2 still holds the archive the ready report below saw.
+  vi.mocked(listWeeklySlots).mockResolvedValue({
+    status: 'ok',
+    slots: [
+      {
+        name: 'weekly-slot-2.tar.gz',
+        capturedAt: new Date('2026-12-13T09:12:00Z'),
+        isoWeek: 50,
+        etag: '0x8DE1A2B3C4D5E6F',
+      },
+    ],
+  })
+  vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'ok', slot: null })
 })
 
 describe('RestorePreviewPage', () => {
@@ -223,6 +242,38 @@ describe('RestorePreviewPage', () => {
       render(await RestorePreviewPage({ params }))
 
       expect(screen.getByText(/cannot fill: events\.needed_a/)).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    // N98: the restore refuses a slot replaced since the preview; so does the page.
+    it('asks for a new preview when the slot has changed since', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+      vi.mocked(listWeeklySlots).mockResolvedValue({
+        status: 'ok',
+        slots: [
+          {
+            name: 'weekly-slot-2.tar.gz',
+            capturedAt: new Date('2026-12-20T09:12:00Z'),
+            isoWeek: 51,
+            etag: '0x8DE99999999999',
+          },
+        ],
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/backup in slot 2 has changed since this preview/)).toBeTruthy()
+      expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('does not offer the restore when the slots cannot be listed', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+      vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/Could not check that slot 2 still holds/)).toBeTruthy()
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 

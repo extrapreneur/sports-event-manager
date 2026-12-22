@@ -251,6 +251,19 @@ describe('SystemBackupsPage', () => {
         isoWeek: 47,
       })
 
+      // Slot 3 still holds the archive report() saw.
+      beforeEach(() => {
+        vi.mocked(listWeeklySlots).mockResolvedValue({
+          status: 'ok',
+          slots: [
+            {
+              ...slot('weekly-slot-3.tar.gz', '2026-11-23T09:12:00Z', 47),
+              etag: '0x8DE1A2B3C4D5E6F',
+            },
+          ],
+        })
+      })
+
       it('marks a tenant whose preview the restore would accept', async () => {
         vi.mocked(listRestorePreviews).mockResolvedValue({
           status: 'ok',
@@ -289,6 +302,33 @@ describe('SystemBackupsPage', () => {
         })
         const again = findByTitle(await SystemBackupsPage(), 'Restore previews')
         expect(again?.rows?.[0].ready).toBe(false)
+      })
+
+      it('does not mark a preview whose slot has changed or cannot be checked', async () => {
+        vi.mocked(listRestorePreviews).mockResolvedValue({
+          status: 'ok',
+          previews: [previewFor(TENANTS[0].id)],
+        })
+        vi.mocked(readRestorePreview).mockResolvedValue({
+          status: 'ok',
+          report: report(TENANTS[0].id),
+        })
+
+        vi.mocked(listWeeklySlots).mockResolvedValue({
+          status: 'ok',
+          slots: [
+            {
+              ...slot('weekly-slot-3.tar.gz', '2026-11-30T09:12:00Z', 48),
+              etag: '0x8DE99999999999',
+            },
+          ],
+        })
+        const changed = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(changed?.rows?.[0].ready).toBe(false)
+
+        vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+        const unchecked = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(unchecked?.rows?.[0].ready).toBe(false)
       })
 
       it('reads only the tenants that have a preview', async () => {

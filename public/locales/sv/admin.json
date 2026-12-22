@@ -1118,6 +1118,8 @@
       "age": "Förhandsvisad {{when}}. Återställningen vägrar om live-data har ändrats sedan dess; kör då en ny förhandsvisning.",
       "blocked": {
         "old-format": "Förhandsvisningen är från en äldre version och saknar det återställningen behöver. Kör en ny förhandsvisning.",
+        "slot-changed": "Backupen i plats {{slot}} har ändrats sedan förhandsvisningen gjordes. Kör en ny förhandsvisning.",
+        "slot-unchecked": "Kunde inte kontrollera att plats {{slot}} fortfarande har backupen som förhandsvisningen såg. Ladda om sidan eller kör en ny förhandsvisning.",
         "tenant-gone": "Kunden finns inte längre i live-prod. Återställningen skriver bara tillbaka en kund som fortfarande finns.",
         "blocking": "Live har obligatoriska kolumner som backupen inte kan fylla: {{list}}. Återställningen vägrar den här backupen.",
         "unclassified": "Vissa tabeller är inte klassificerade. Återställningen vägrar tills supabase/tenant-restore-tables.txt listar dem.",

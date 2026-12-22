@@ -4,6 +4,7 @@ import type { RestorePreviewReport } from '@/lib/backup/restore-previews'
 import {
   parseSlotLabel,
   restoreBlockers,
+  type SlotListings,
   tablesToEmpty,
   workflowSlotInput,
 } from '@/lib/backup/restore-section'
@@ -33,6 +34,7 @@ export function RestoreSection({
   names,
   previewedWhen,
   language,
+  listings,
   t,
 }: {
   report: RestorePreviewReport
@@ -41,9 +43,11 @@ export function RestoreSection({
   names: AccessNames
   previewedWhen: string
   language: string
+  /** N98: the backup slots now, to tell whether the preview's archive is still there. */
+  listings: SlotListings
   t: T
 }) {
-  const blockers = restoreBlockers(report, tenantName !== null)
+  const blockers = restoreBlockers(report, tenantName !== null, listings)
 
   if (blockers.length > 0 || tenantName === null) {
     return (
@@ -58,6 +62,7 @@ export function RestoreSection({
                     .map((x) => x.columns.map((c) => `${x.table}.${c}`).join(', '))
                     .join(', '),
                   source: report.source ?? '?',
+                  slot: workflowSlotInput(report.source) ?? '?',
                 })}
               </li>
             ))}

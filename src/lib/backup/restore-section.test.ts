@@ -5,6 +5,7 @@ import {
   isReadyToRestore,
   parseSlotLabel,
   restoreBlockers,
+  type SlotListings,
   tablesToEmpty,
   workflowSlotInput,
 } from './restore-section'
@@ -39,6 +40,26 @@ function ready(overrides: Record<string, unknown> = {}) {
   })
 }
 
+/** The weekly slot ready() was previewed from, by default with the ETag it saw. */
+function listings({ etag = '0x8DE1A2B3C4D5E6F' }: { etag?: string | null } = {}): SlotListings {
+  return {
+    weekly: {
+      status: 'ok',
+      slots: [
+        {
+          name: 'weekly-slot-2.tar.gz',
+          capturedAt: new Date('2026-12-13T09:12:00Z'),
+          isoWeek: 50,
+          etag,
+        },
+      ],
+    },
+    undo: { status: 'ok', slot: null },
+  }
+}
+
+const LISTINGS = listings()
+
 describe('workflowSlotInput', () => {
   it('maps a weekly slot blob to its slot number', () => {
     expect(workflowSlotInput('weekly-slot-0.tar.gz')).toBe('0')
@@ -59,64 +80,126 @@ describe('workflowSlotInput', () => {
 
 describe('restoreBlockers', () => {
   it('finds nothing in a report the restore accepts', () => {
-    expect(restoreBlockers(ready(), true)).toEqual([])
+    expect(restoreBlockers(ready(), true, LISTINGS)).toEqual([])
   })
 
   it('flags a report from before the current shape', () => {
-    expect(restoreBlockers(ready({ source_etag: undefined }), true)).toEqual(['old-format'])
+    expect(restoreBlockers(ready({ source_etag: undefined }), true, LISTINGS)).toEqual([
+      'old-format',
+    ])
   })
 
   it('flags a tenant that no longer exists live', () => {
-    expect(restoreBlockers(ready({ tenant_in_live: false }), true)).toEqual(['tenant-gone'])
+    expect(restoreBlockers(ready({ tenant_in_live: false }), true, LISTINGS)).toEqual([
+      'tenant-gone',
+    ])
   })
 
   it('flags a tenant the page could not find live, once', () => {
-    expect(restoreBlockers(ready(), false)).toEqual(['tenant-gone'])
-    expect(restoreBlockers(ready({ tenant_in_live: false }), false)).toEqual(['tenant-gone'])
+    expect(restoreBlockers(ready(), false, LISTINGS)).toEqual(['tenant-gone'])
+    expect(restoreBlockers(ready({ tenant_in_live: false }), false, LISTINGS)).toEqual([
+      'tenant-gone',
+    ])
   })
 
   it('flags tables the restore does not classify', () => {
-    expect(restoreBlockers(ready({ tables_unclassified: 'new_table' }), true)).toEqual([
+    expect(restoreBlockers(ready({ tables_unclassified: 'new_table' }), true, LISTINGS)).toEqual([
       'unclassified',
     ])
   })
 
   it('flags live columns the backup cannot fill', () => {
     expect(
-      restoreBlockers(ready({ blocking: [{ table: 'events', columns: 'needed_a' }] }), true)
+      restoreBlockers(
+        ready({ blocking: [{ table: 'events', columns: 'needed_a' }] }),
+        true,
+        LISTINGS
+      )
     ).toEqual(['blocking'])
   })
 
   it('flags a source the workflow cannot take', () => {
-    expect(restoreBlockers(ready({ source: 'pre-restore-pending.tar.gz' }), true)).toEqual([
-      'unknown-source',
-    ])
+    expect(
+      restoreBlockers(ready({ source: 'pre-restore-pending.tar.gz' }), true, LISTINGS)
+    ).toEqual(['unknown-source'])
   })
 
   it('lists every reason at once', () => {
     expect(
       restoreBlockers(
         ready({ tenant_in_live: false, blocking: [{ table: 'events', columns: 'needed_a' }] }),
-        true
+        true,
+        LISTINGS
       )
     ).toEqual(['tenant-gone', 'blocking'])
+  })
+  // N98: the restore refuses when the slot's archive changed since the preview.
+  describe('slot ETag', () => {
+    it('flags a slot the weekly backup has replaced since the preview', () => {
+      expect(restoreBlockers(ready(), true, listings({ etag: '0x8DE99999999999' }))).toEqual([
+        'slot-changed',
+      ])
+    })
+
+    it('flags a slot that is gone or has no ETag', () => {
+      expect(restoreBlockers(ready(), true, listings({ etag: null }))).toEqual(['slot-changed'])
+      expect(
+        restoreBlockers(ready(), true, { ...LISTINGS, weekly: { status: 'ok', slots: [] } })
+      ).toEqual(['slot-changed'])
+    })
+
+    it('flags a slot it could not check when the listing fails or is not set up', () => {
+      for (const status of ['error', 'unconfigured'] as const) {
+        expect(restoreBlockers(ready(), true, { ...LISTINGS, weekly: { status } })).toEqual([
+          'slot-unchecked',
+        ])
+      }
+    })
+
+    it('checks the undo point against the pre-restore listing', () => {
+      const report = ready({ source: 'pre-restore.tar.gz', source_etag: '0x8DE21AAAAAAAAAA' })
+      const undo = (etag: string | null) => ({
+        ...LISTINGS,
+        undo: {
+          status: 'ok' as const,
+          slot: { tenantId: TENANT, capturedAt: new Date('2026-12-21T09:30:00Z'), etag },
+        },
+      })
+      expect(restoreBlockers(report, true, undo('0x8DE21AAAAAAAAAA'))).toEqual([])
+      expect(restoreBlockers(report, true, undo('0x8DE21BBBBBBBBBB'))).toEqual(['slot-changed'])
+      expect(
+        restoreBlockers(report, true, { ...LISTINGS, undo: { status: 'ok', slot: null } })
+      ).toEqual(['slot-changed'])
+      expect(restoreBlockers(report, true, { ...LISTINGS, undo: { status: 'error' } })).toEqual([
+        'slot-unchecked',
+      ])
+    })
+
+    it('does not check a source the workflow cannot take', () => {
+      expect(
+        restoreBlockers(ready({ source: 'pre-restore-pending.tar.gz' }), true, {
+          weekly: { status: 'error' },
+          undo: { status: 'error' },
+        })
+      ).toEqual(['unknown-source'])
+    })
   })
 })
 
 describe('isReadyToRestore', () => {
   it('is ready when the preview reads and nothing blocks', () => {
-    expect(isReadyToRestore({ status: 'ok', report: ready() }, true)).toBe(true)
+    expect(isReadyToRestore({ status: 'ok', report: ready() }, true, LISTINGS)).toBe(true)
   })
 
   it('is not ready when there is no preview or it cannot be read', () => {
-    expect(isReadyToRestore({ status: 'not-found' }, true)).toBe(false)
-    expect(isReadyToRestore({ status: 'error' }, true)).toBe(false)
-    expect(isReadyToRestore({ status: 'unconfigured' }, true)).toBe(false)
+    expect(isReadyToRestore({ status: 'not-found' }, true, LISTINGS)).toBe(false)
+    expect(isReadyToRestore({ status: 'error' }, true, LISTINGS)).toBe(false)
+    expect(isReadyToRestore({ status: 'unconfigured' }, true, LISTINGS)).toBe(false)
   })
 
   it('is not ready when the preview is in the old format', () => {
     expect(
-      isReadyToRestore({ status: 'ok', report: ready({ source_etag: undefined }) }, true)
+      isReadyToRestore({ status: 'ok', report: ready({ source_etag: undefined }) }, true, LISTINGS)
     ).toBe(false)
   })
 
@@ -124,13 +207,24 @@ describe('isReadyToRestore', () => {
     expect(
       isReadyToRestore(
         { status: 'ok', report: ready({ blocking: [{ table: 'events', columns: 'needed_a' }] }) },
-        true
+        true,
+        LISTINGS
+      )
+    ).toBe(false)
+  })
+
+  it('is not ready when the slot has changed since the preview', () => {
+    expect(
+      isReadyToRestore(
+        { status: 'ok', report: ready() },
+        true,
+        listings({ etag: '0x8DE99999999999' })
       )
     ).toBe(false)
   })
 
   it('is not ready when the live tenant is gone', () => {
-    expect(isReadyToRestore({ status: 'ok', report: ready() }, false)).toBe(false)
+    expect(isReadyToRestore({ status: 'ok', report: ready() }, false, LISTINGS)).toBe(false)
   })
 })
 
