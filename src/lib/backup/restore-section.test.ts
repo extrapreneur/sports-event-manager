@@ -156,6 +156,10 @@ describe('restoreBlockers', () => {
       }
     })
 
+    it('does not let a failed undo listing affect a weekly source', () => {
+      expect(restoreBlockers(ready(), true, { ...LISTINGS, undo: { status: 'error' } })).toEqual([])
+    })
+
     it('checks the undo point against the pre-restore listing', () => {
       const report = ready({ source: 'pre-restore.tar.gz', source_etag: '0x8DE21AAAAAAAAAA' })
       const undo = (etag: string | null) => ({
@@ -173,6 +177,9 @@ describe('restoreBlockers', () => {
       expect(restoreBlockers(report, true, { ...LISTINGS, undo: { status: 'error' } })).toEqual([
         'slot-unchecked',
       ])
+      expect(
+        restoreBlockers(report, true, { ...undo('0x8DE21AAAAAAAAAA'), weekly: { status: 'error' } })
+      ).toEqual([])
     })
 
     it('does not check a source the workflow cannot take', () => {

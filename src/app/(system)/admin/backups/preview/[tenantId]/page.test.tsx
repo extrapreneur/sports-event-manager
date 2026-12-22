@@ -273,7 +273,10 @@ describe('RestorePreviewPage', () => {
 
       render(await RestorePreviewPage({ params }))
 
-      expect(screen.getByText(/Could not check that slot 2 still holds/)).toBeTruthy()
+      expect(
+        screen.getByText(/The backups could not be listed, so this page cannot check/)
+      ).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Run a new preview/ })).toBeNull()
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 

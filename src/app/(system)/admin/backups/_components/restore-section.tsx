@@ -16,8 +16,9 @@ import { PREVIEW_WORKFLOW, RESTORE_WORKFLOW } from './workflow-links'
 // N68f: the bottom of a tenant's restore preview. What the restore will do
 // beyond the table counts above (access, emptied tables, files), and how to
 // start it: in GitHub (option C), with the values below. The app starts
-// nothing. When the restore would refuse this preview, only the reason and
-// "run a new preview" are shown.
+// nothing. When the restore would refuse this preview, only the reason is
+// shown, plus "run a new preview" unless the only reason is that the backups
+// could not be listed (a new preview cannot fix that).
 //
 // Order: what the restore is from, the access counts (three rows, like the
 // tables card's +/−/~), the warnings, the workflow inputs, and last, folded,
@@ -67,14 +68,16 @@ export function RestoreSection({
               </li>
             ))}
           </ul>
-          <a
-            href={PREVIEW_WORKFLOW}
-            target="_blank"
-            rel="noreferrer"
-            className={`mt-4 inline-block ${LINK}`}
-          >
-            {t('backups.restore.runPreview')} ↗
-          </a>
+          {blockers.some((b) => b !== 'slot-unchecked') && (
+            <a
+              href={PREVIEW_WORKFLOW}
+              target="_blank"
+              rel="noreferrer"
+              className={`mt-4 inline-block ${LINK}`}
+            >
+              {t('backups.restore.runPreview')} ↗
+            </a>
+          )}
         </AppCard>
       </section>
     )

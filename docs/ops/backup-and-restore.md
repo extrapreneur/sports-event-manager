@@ -391,7 +391,9 @@ with live prod, table by table: how many rows restoring would add, remove and
 change, which columns change, which users the backup refers to that no longer
 exist, and schema drift since the backup. Prod is only read, inside `READ ONLY`
 transactions. When it finishes, _Open_ appears next to the tenant on the
-Backups page.
+Backups page. _Ready to restore_ shows next to it when the preview page would
+offer the restore, that is when none of the reasons listed under _The restore
+section_ below applies.
 
 **The slot dropdown has five choices.** `0`-`3` are the weekly slots
 (`weekly-slot-<n>.tar.gz`). `pre-restore` is the restore slot
@@ -433,10 +435,15 @@ part, top to bottom:
   left (often a removed official) shows as "No name in live (id …)".
 
 When the restore would refuse the preview anyway, the section shows only the
-reason and _Run a new preview_: a report from before N68d, a tenant deleted
-since, live columns the backup cannot fill, tables not yet classified in
-`supabase/tenant-restore-tables.txt`, or a source the workflow does not
-offer. The page never starts anything (N68 option C).
+reason, and usually a _Run a new preview_ link: a report from before N68d, a
+tenant deleted since, live columns the backup cannot fill, tables not yet
+classified in `supabase/tenant-restore-tables.txt`, a source the workflow
+does not offer, or the backup in the slot being replaced since the preview
+(its ETag differs; the restore workflow refuses that too). One more reason
+shows without the link: the backups could not be listed, so the page cannot
+tell whether the slot changed. A new preview does not help there; see §4c
+(the access token may have expired). The page never starts anything (N68
+option C).
 
 The Backups page shows the **undo point** in the _Restoring a tenant_ card:
 `Before the restore of <tenant>, <time>` from `pre-restore.tar.gz`'s metadata,
