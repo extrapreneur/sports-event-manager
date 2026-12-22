@@ -25,7 +25,7 @@ would still have worked.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backup at least once per day        | **Met** — Supabase Pro, daily, automatic                                                                                                                                                                                                                                                         |
 | Kept 30 days                        | **Met for the database** — 7 days daily (Supabase) + 4 weekly slots (~28 days). **Partly met for Storage files**: the weekly slots carry them from ISO week 44; Supabase's daily backups never do (§7).                                                                                          |
-| System admin can restore one tenant | **Built, not met yet** — from the tenant's preview page, through the restore workflow (§6.2). Met once N68f is in prod and a first restore has run; until then dry run only                                                                                                                      |
+| System admin can restore one tenant | **Met** — from the tenant's preview page, through the restore workflow (§6.2). First real restore in prod 2026-12-22 (test tenant, slot 3), followed by a fresh preview with no differences                                                                                                      |
 | Restore has been tested             | **Partly** — snapshot path (Del 5, 2026-09-07) and weekly slot (Del 6, 2026-10-19) both rehearsed against a local stack, the latter finding a bug that made the restore script fail outright. The dashboard restore (§4) has been read through but never run: running it means overwriting prod. |
 
 Two layers, with deliberately different shapes:
@@ -617,30 +617,12 @@ Workflow _Tenant restore (writes to prod)_,
 against prod, behind an approval, with the pre-restore snapshot as the undo
 point.
 
-**No real restore before N68f is in prod.** Until the preview page in prod
-shows who regains or loses access and which tables will be emptied (§6, _The
-restore section_), only run it as a dry run.
 Files (avatars, logos, info images) are uploaded by the run itself since N68e
 (step 7 below). That uses the repository secrets `PROD_SUPABASE_URL` and
 `PROD_SUPABASE_SERVICE_ROLE_KEY`, the same ones `weekly-db-backup.yml` uses.
 A job in an environment also gets the repository's secrets, so nothing is
 copied into `tenant-restore`. A real run stops at the name check when either
 is missing, before anything is written.
-
-#### Until N68f is in prod: the manual path
-
-If a single tenant needs recovering before N68f is in prod:
-
-1. Restore the backup into a **separate** Supabase project or a local stack,
-   not over prod. `scripts/ops/restore-prod-db.sh` is built for exactly this
-   and refuses to target prod.
-2. Extract that tenant's rows there, in a database nobody is using.
-3. Take a snapshot first (§4 step 2). Then write the rows back with SQL that
-   you apply by hand with psql. That SQL holds personal data (names, phone
-   numbers): never commit it, push it or put it in a PR — the repository is
-   public. Review it privately, apply it, then delete the file.
-
-Delete this section once N68f is in prod.
 
 **Click path:**
 
@@ -826,7 +808,6 @@ and the diff; only `RESTORE_DB_URL` writes.
   rehearsal on 2026-11-16 found two of four slots missing. It covers only
   the weekly slots. Supabase's daily backups are still unmonitored (see the
   last item).
-- **Per-tenant restore is dry run only until N68f is in prod.** §6.2.
 - **Storage files are not in Supabase's own backups** — only in ours, and
   only from ISO week 44 onward. A Supabase scheduled backup (§4) contains the
   `storage.objects` metadata rows, never the files; restoring from the
