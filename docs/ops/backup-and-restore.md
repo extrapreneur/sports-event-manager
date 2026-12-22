@@ -466,7 +466,10 @@ the restore's output.
 stderr go to the separate private `restore-errors` container as
 `error-<tenant-id>.txt` (not in `restore-previews`, which the app's read token
 can list). It holds raw stderr that may contain personal data, so open it
-locally and do not paste it anywhere. Its expiry is tracked in B55.
+locally and do not paste it anywhere. Every file in `restore-errors` (this
+one and the restore's `files-<tenant-id>.txt`) is deleted 28 days after it
+was last written, by the Azure lifecycle rule `expire-restore-errors-28-days`
+(checklist below). Download it before then if you still need it.
 
 ```
 az storage blob download --connection-string "$BLOB_CONN_STR" \
@@ -789,7 +792,15 @@ and the diff; only `RESTORE_DB_URL` writes.
       named `pre-restore-<date>_...` (§4). It sits next to the older rule
       `expire-db-snapshots-90-days` (all of `db-snapshots/`, 90 days), which
       must stay. `az storage account management-policy create` replaces the
-      whole policy, so any change must include both rules.
+      whole policy, so any change must include all three rules (this one,
+      `expire-db-snapshots-90-days` and `expire-restore-errors-28-days`).
+- [x] Azure lifecycle rule `expire-restore-errors-28-days` on the same
+      storage account (2026-12-22, B55): prefix `restore-errors/` (the whole
+      container, so both `error-<tenant-id>.txt` and `files-<tenant-id>.txt`),
+      delete 28 days after last modification. The files can quote backup rows
+      with personal data, including people the GDPR job has since
+      anonymised. 28 days matches the backup slot rotation. Azure runs the
+      rules about once a day, so a file may live a day longer.
 - [ ] The copy-metadata test above.
 - [ ] N68a (`tenant_restored` audit action) in prod before the first run,
       dry runs included: the audit insert comes before the dry-run rollback.
