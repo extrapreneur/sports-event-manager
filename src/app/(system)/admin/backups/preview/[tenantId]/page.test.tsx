@@ -232,7 +232,7 @@ describe('RestorePreviewPage', () => {
       render(await RestorePreviewPage({ params }))
 
       expect(screen.getByText(/for slot 2, week 50, taken Dec 13, 09:12 UTC/)).toBeTruthy()
-      expect(screen.getByText('source').nextSibling?.textContent).toBe('2')
+      expect(screen.getByText('slot').nextSibling?.textContent).toBe('2')
       expect(screen.getByText('tenant_id').nextSibling?.textContent).toBe(TENANT)
       expect(screen.getByText('tenant_name').nextSibling?.textContent).toBe('Micke testar')
       expect(

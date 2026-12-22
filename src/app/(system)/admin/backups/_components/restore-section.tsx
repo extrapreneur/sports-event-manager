@@ -5,7 +5,7 @@ import {
   parseSlotLabel,
   restoreBlockers,
   tablesToEmpty,
-  workflowSourceInput,
+  workflowSlotInput,
 } from '@/lib/backup/restore-section'
 import type { getServerTranslation } from '@/lib/i18n/server'
 import { AccessCounts, AccessList } from './access-changes'
@@ -108,7 +108,7 @@ export function RestoreSection({
         <AppCard>
           <h3 className="text-sm font-medium text-ink">{t('backups.restore.inputsTitle')}</h3>
           <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
-            <Input name="source" value={workflowSourceInput(report.source) ?? '?'} />
+            <Input name="slot" value={workflowSlotInput(report.source) ?? '?'} />
             <Input name="tenant_id" value={report.tenant_id} />
             <Input name="tenant_name" value={tenantName} />
           </dl>

@@ -5,8 +5,8 @@ import { needsNewPreview, type PreviewRead, type RestorePreviewReport } from './
 // (.github/workflows/restore-tenant.yml, scripts/ops/restore-tenant.sh), so
 // the page does not send anyone to a run that is bound to fail.
 
-/** The workflow's `source` input for a preview's archive, or null if it offers none. */
-export function workflowSourceInput(source: string | undefined): string | null {
+/** The workflow's `slot` input for a preview's archive, or null if it offers none. */
+export function workflowSlotInput(source: string | undefined): string | null {
   if (source === 'pre-restore.tar.gz') return 'pre-restore'
   const match = source?.match(/^weekly-slot-([0-3])\.tar\.gz$/)
   return match ? match[1] : null
@@ -31,7 +31,7 @@ export function restoreBlockers(
   if ((report.blocking ?? []).length > 0) blockers.push('blocking')
   // restore-tenant.sh refuses any table supabase/tenant-restore-tables.txt does not classify.
   if (report.tables_unclassified.length > 0) blockers.push('unclassified')
-  if (workflowSourceInput(report.source) === null) blockers.push('unknown-source')
+  if (workflowSlotInput(report.source) === null) blockers.push('unknown-source')
   return blockers
 }
 

@@ -6,7 +6,7 @@ import {
   parseSlotLabel,
   restoreBlockers,
   tablesToEmpty,
-  workflowSourceInput,
+  workflowSlotInput,
 } from './restore-section'
 
 const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
@@ -39,21 +39,21 @@ function ready(overrides: Record<string, unknown> = {}) {
   })
 }
 
-describe('workflowSourceInput', () => {
+describe('workflowSlotInput', () => {
   it('maps a weekly slot blob to its slot number', () => {
-    expect(workflowSourceInput('weekly-slot-0.tar.gz')).toBe('0')
-    expect(workflowSourceInput('weekly-slot-3.tar.gz')).toBe('3')
+    expect(workflowSlotInput('weekly-slot-0.tar.gz')).toBe('0')
+    expect(workflowSlotInput('weekly-slot-3.tar.gz')).toBe('3')
   })
 
   it('maps the undo point to pre-restore', () => {
-    expect(workflowSourceInput('pre-restore.tar.gz')).toBe('pre-restore')
+    expect(workflowSlotInput('pre-restore.tar.gz')).toBe('pre-restore')
   })
 
   it('returns null for anything the workflow does not offer', () => {
-    expect(workflowSourceInput(undefined)).toBeNull()
-    expect(workflowSourceInput('weekly-slot-4.tar.gz')).toBeNull()
-    expect(workflowSourceInput('pre-restore-pending.tar.gz')).toBeNull()
-    expect(workflowSourceInput('20261216123315_pre-migration_2026-12-16.tar.gz')).toBeNull()
+    expect(workflowSlotInput(undefined)).toBeNull()
+    expect(workflowSlotInput('weekly-slot-4.tar.gz')).toBeNull()
+    expect(workflowSlotInput('pre-restore-pending.tar.gz')).toBeNull()
+    expect(workflowSlotInput('20261216123315_pre-migration_2026-12-16.tar.gz')).toBeNull()
   })
 })
 

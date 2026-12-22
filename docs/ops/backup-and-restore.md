@@ -424,7 +424,7 @@ part, top to bottom:
   (`new_in_live_fingerprints` in the report).
 - **Files**: per bucket, files missing live and missing from the backup, and
   after a real restore, what the file step did.
-- the three workflow inputs to enter (`source`, `tenant_id`, `tenant_name`)
+- the three workflow inputs to enter (`slot`, `tenant_id`, `tenant_name`)
   and a link to the workflow.
 - **Who gains or loses access (n)**, closed by default: one row per change,
   by name. Use it after the restore to add back anyone who lost access but
@@ -632,7 +632,7 @@ is missing, before anything is written.
 - System admin → Backups → _Restore previews_ → run a preview of the slot for
   the tenant → open it and read it, down to _Restore this tenant_.
 - Click _Open the restore workflow in GitHub_ → Run workflow, on `main`.
-- Enter the three values the section shows: `source`, `tenant_id`,
+- Enter the three values the section shows: `slot`, `tenant_id`,
   `tenant_name`. Leave _Dry run_ ticked the first time.
 - The run waits for approval. Approve it, same as a prod deploy.
 - The dry run passes → run it again with _Dry run_ unticked.
