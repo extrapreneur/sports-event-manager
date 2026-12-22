@@ -102,6 +102,7 @@ const slot = (name: string, iso: string, isoWeek: number) => ({
   name,
   capturedAt: new Date(iso),
   isoWeek,
+  etag: null,
 })
 
 beforeEach(() => {
@@ -330,7 +331,11 @@ describe('SystemBackupsPage', () => {
     it('names the tenant whose restore left the undo point', async () => {
       vi.mocked(readRestoreSlot).mockResolvedValue({
         status: 'ok',
-        slot: { tenantId: TENANTS[1].id, capturedAt: new Date('2026-12-21T09:30:00Z') },
+        slot: {
+          tenantId: TENANTS[1].id,
+          capturedAt: new Date('2026-12-21T09:30:00Z'),
+          etag: null,
+        },
       })
 
       const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
@@ -344,7 +349,7 @@ describe('SystemBackupsPage', () => {
     ])('shows a question mark when the undo point %s', async (_label, tenantId) => {
       vi.mocked(readRestoreSlot).mockResolvedValue({
         status: 'ok',
-        slot: { tenantId, capturedAt: new Date('2026-12-21T09:30:00Z') },
+        slot: { tenantId, capturedAt: new Date('2026-12-21T09:30:00Z'), etag: null },
       })
 
       const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')

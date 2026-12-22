@@ -10,7 +10,10 @@ import {
   type WeeklySlot,
 } from './weekly-slots'
 
-function blob(name: string, opts: { capturedat?: string; isoweek?: string; modified?: string }) {
+function blob(
+  name: string,
+  opts: { capturedat?: string; isoweek?: string; modified?: string; etag?: string }
+) {
   const meta = [
     opts.capturedat ? `<capturedat>${opts.capturedat}</capturedat>` : '',
     opts.isoweek ? `<isoweek>${opts.isoweek}</isoweek>` : '',
@@ -18,7 +21,9 @@ function blob(name: string, opts: { capturedat?: string; isoweek?: string; modif
   ].join('')
   return `<Blob><Name>${name}</Name><Properties><Last-Modified>${
     opts.modified ?? 'Sun, 01 Nov 2026 10:37:36 GMT'
-  }</Last-Modified><Content-Length>1048862</Content-Length></Properties><Metadata>${meta}</Metadata></Blob>`
+  }</Last-Modified>${
+    opts.etag === undefined ? '' : `<Etag>${opts.etag}</Etag>`
+  }<Content-Length>1048862</Content-Length></Properties><Metadata>${meta}</Metadata></Blob>`
 }
 
 function listXml(...blobs: string[]) {
@@ -27,8 +32,13 @@ function listXml(...blobs: string[]) {
   )}</Blobs><NextMarker /></EnumerationResults>`
 }
 
-function slot(name: string, iso: string, isoWeek: number | null = null): WeeklySlot {
-  return { name, capturedAt: new Date(iso), isoWeek }
+function slot(
+  name: string,
+  iso: string,
+  isoWeek: number | null = null,
+  etag: string | null = null
+): WeeklySlot {
+  return { name, capturedAt: new Date(iso), isoWeek, etag }
 }
 
 describe('parseBlobList', () => {
@@ -65,6 +75,44 @@ describe('parseBlobList', () => {
 
   it('returns nothing for an empty container', () => {
     expect(parseBlobList(listXml())).toEqual([])
+  })
+
+  // N98: compared with a preview's source_etag, which the workflow stores
+  // with the quotes stripped.
+  it('reads the ETag without quotes, raw or XML-escaped', () => {
+    const slots = parseBlobList(
+      listXml(
+        blob('weekly-slot-0.tar.gz', {
+          capturedat: '2026-11-01T10:37:35Z',
+          etag: '0x8DE1A2B3C4D5E6F',
+        }),
+        blob('weekly-slot-1.tar.gz', {
+          capturedat: '2026-11-08T10:31:00Z',
+          etag: '"0x8DE1A2B3C4D5E70"',
+        }),
+        blob('weekly-slot-2.tar.gz', {
+          capturedat: '2026-11-15T10:31:00Z',
+          etag: '&quot;0x8DE1A2B3C4D5E71&quot;',
+        })
+      )
+    )
+
+    expect(slots.map((s) => s.etag)).toEqual([
+      '0x8DE1A2B3C4D5E6F',
+      '0x8DE1A2B3C4D5E70',
+      '0x8DE1A2B3C4D5E71',
+    ])
+  })
+
+  it('gives a null ETag when Azure sends none or an empty one', () => {
+    const slots = parseBlobList(
+      listXml(
+        blob('weekly-slot-0.tar.gz', { capturedat: '2026-11-01T10:37:35Z' }),
+        blob('weekly-slot-1.tar.gz', { capturedat: '2026-11-08T10:31:00Z', etag: '""' })
+      )
+    )
+
+    expect(slots.map((s) => s.etag)).toEqual([null, null])
   })
 })
 
@@ -267,8 +315,8 @@ describe('weekCoverage', () => {
 
 describe('parseRestoreSlot', () => {
   const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
-  const restoreBlob = (name: string, meta: string) =>
-    `<Blob><Name>${name}</Name><Properties><Last-Modified>Mon, 21 Dec 2026 10:00:00 GMT</Last-Modified></Properties><Metadata>${meta}</Metadata></Blob>`
+  const restoreBlob = (name: string, meta: string, etag = '0x8DE21AAAAAAAAAA') =>
+    `<Blob><Name>${name}</Name><Properties><Last-Modified>Mon, 21 Dec 2026 10:00:00 GMT</Last-Modified><Etag>${etag}</Etag></Properties><Metadata>${meta}</Metadata></Blob>`
 
   it('reads the tenant and capture time of the undo point', () => {
     const xml = listXml(
@@ -280,6 +328,7 @@ describe('parseRestoreSlot', () => {
     expect(parseRestoreSlot(xml)).toEqual({
       tenantId: TENANT,
       capturedAt: new Date('2026-12-21T09:30:00Z'),
+      etag: '0x8DE21AAAAAAAAAA',
     })
   })
 
@@ -310,6 +359,7 @@ describe('parseRestoreSlot', () => {
     expect(parseRestoreSlot(xml)).toEqual({
       tenantId: null,
       capturedAt: new Date('2026-12-21T10:00:00Z'),
+      etag: '0x8DE21AAAAAAAAAA',
     })
   })
 })
