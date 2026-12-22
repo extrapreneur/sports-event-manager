@@ -1076,6 +1076,7 @@
       "none": "No preview yet",
       "previewed": "Previewed {{when}} · slot {{slot}}, week {{week}}",
       "open": "Open",
+      "ready": "Ready to restore",
       "unconfigured": "This environment has no preview storage configured. Only production has previews.",
       "listFailed": "The previews could not be listed. The access token may have expired — see section 6 of the runbook."
     },

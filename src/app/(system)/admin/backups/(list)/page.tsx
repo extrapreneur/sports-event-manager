@@ -4,7 +4,8 @@ import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
 import { assessSlots, isoWeekOf, weekCoverage, type WeeklySlot } from '@/lib/backup/weekly-slots'
 import { getServerTranslation } from '@/lib/i18n/server'
 import { getUserLanguage } from '@/lib/i18n/user-language'
-import { listRestorePreviews } from '@/lib/backup/restore-previews'
+import { listRestorePreviews, readRestorePreview } from '@/lib/backup/restore-previews'
+import { isReadyToRestore } from '@/lib/backup/restore-section'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { StatusCard } from '../../health/_components/status-card'
 import { relativeTime } from '../../health/_lib/relative-time'
@@ -46,7 +47,22 @@ export default async function SystemBackupsPage() {
   const previewByTenant = new Map(
     previews.status === 'ok' ? previews.previews.map((p) => [p.tenantId, p]) : []
   )
-  const previewRows: PreviewRow[] = (tenantsResult.data ?? []).map((tenant) => {
+  // N98: the listing has only metadata; "Ready to restore" needs each full
+  // report, read with the same rule as the preview page's restore section.
+  // Every row is a live tenant, so the tenant always exists here.
+  const tenants = tenantsResult.data ?? []
+  const ready = new Set(
+    (
+      await Promise.all(
+        tenants
+          .filter((tenant) => previewByTenant.has(tenant.id))
+          .map(async (tenant) =>
+            isReadyToRestore(await readRestorePreview(tenant.id), true) ? tenant.id : null
+          )
+      )
+    ).filter((id) => id !== null)
+  )
+  const previewRows: PreviewRow[] = tenants.map((tenant) => {
     const preview = previewByTenant.get(tenant.id)
     const when = preview?.generatedAt
       ? relativeTime(preview.generatedAt.toISOString(), language, now)
@@ -61,6 +77,7 @@ export default async function SystemBackupsPage() {
             week: preview.isoWeek ?? '?',
           })
         : null,
+      ready: ready.has(tenant.id),
     }
   })
 
@@ -82,7 +99,7 @@ export default async function SystemBackupsPage() {
     hourCycle: 'h23',
     timeZone: 'UTC',
   })
-  const tenantNames = new Map((tenantsResult.data ?? []).map((tenant) => [tenant.id, tenant.name]))
+  const tenantNames = new Map(tenants.map((tenant) => [tenant.id, tenant.name]))
   const undoPoint =
     restoreSlot.status === 'unconfigured'
       ? null
@@ -138,6 +155,7 @@ export default async function SystemBackupsPage() {
           runHref={PREVIEW_WORKFLOW}
           noPreview={t('backups.previews.none')}
           openLabel={t('backups.previews.open')}
+          readyLabel={t('backups.previews.ready')}
           unavailable={
             previews.status === 'unconfigured'
               ? t('backups.previews.unconfigured')

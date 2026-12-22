@@ -1076,6 +1076,7 @@
       "none": "Ingen förhandsvisning än",
       "previewed": "Förhandsvisad {{when}} · plats {{slot}}, vecka {{week}}",
       "open": "Öppna",
+      "ready": "Redo att återställa",
       "unconfigured": "Den här miljön har ingen lagring för förhandsvisningar. Bara produktion har dem.",
       "listFailed": "Förhandsvisningarna kunde inte listas. Åtkomsttoken kan ha gått ut — se avsnitt 6 i runbooken."
     },
