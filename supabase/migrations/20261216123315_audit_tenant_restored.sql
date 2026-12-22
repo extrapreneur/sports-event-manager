@@ -20,7 +20,7 @@
 --             If zero, re-run the action CHECK block from
 --             20261209145011_audit_tenant_sms_period_changed.sql. If non-zero,
 --             leave the wider CHECK in place rather than deleting audit rows.
---   Data:     prod snapshot 20261216123315_pre-migration_2026-12-16T13-11-37Z.tar.gz
+--   Data:     prod snapshot 20261216123315_pre-migration_2026-12-22T07-31-47Z.tar.gz
 --             (Azure Blob sportsevtmgrprodsnaps, container db-snapshots),
 --             taken by hand before the push; restore with
 --             scripts/ops/restore-prod-db.sh with that filename. No data
