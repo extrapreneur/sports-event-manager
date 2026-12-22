@@ -243,7 +243,8 @@ jobs:
           # never goes to this log, and not to restore-previews either: the
           # prod app's read SAS lists and reads that whole container. It goes
           # to the separate private restore-errors container (no SAS reaches
-          # it) as error-<tenant-id>.txt. Expiry is tracked on board card B55.
+          # it) as error-<tenant-id>.txt. An Azure lifecycle rule deletes it
+          # after 28 days (B55).
           # The file is always written when this step runs, so it replaces any
           # stale one from an earlier run.
           OUT="$RUNNER_TEMP/error.txt"
