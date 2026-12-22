@@ -440,8 +440,8 @@ tenant deleted since, live columns the backup cannot fill, tables not yet
 classified in `supabase/tenant-restore-tables.txt`, a source the workflow
 does not offer, or the backup in the slot being replaced since the preview
 (its ETag differs; the restore workflow refuses that too). One more reason
-shows without the link: the backups could not be listed, so the page cannot
-tell whether the slot changed. A new preview does not help there; see §4c
+shows without the link when it is the only reason: the backups could not be
+listed, so the page cannot tell whether the slot changed. A new preview does not help there; see §4c
 (the access token may have expired). The page never starts anything (N68
 option C).
 

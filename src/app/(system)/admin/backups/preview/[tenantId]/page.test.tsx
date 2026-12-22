@@ -280,6 +280,23 @@ describe('RestorePreviewPage', () => {
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 
+    it('still links to a new preview when another reason comes with the unreadable list', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: { ...ready, tenant_in_live: false },
+      })
+      vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(
+        screen.getByText(/The backups could not be listed, so this page cannot check/)
+      ).toBeTruthy()
+      expect(screen.getByText(/The restore only writes back a tenant/)).toBeTruthy()
+      expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
     it('gives the workflow inputs and links to the restore workflow', async () => {
       vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
 
