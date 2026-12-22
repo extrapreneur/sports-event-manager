@@ -1,4 +1,4 @@
-import { needsNewPreview, type RestorePreviewReport } from './restore-previews'
+import { needsNewPreview, type PreviewRead, type RestorePreviewReport } from './restore-previews'
 
 // N68f: what the preview page's "Restore this tenant" section needs to know
 // about a stored preview. The rules mirror what the restore itself refuses
@@ -33,6 +33,11 @@ export function restoreBlockers(
   if (report.tables_unclassified.length > 0) blockers.push('unclassified')
   if (workflowSourceInput(report.source) === null) blockers.push('unknown-source')
   return blockers
+}
+
+/** N98: the Backups list says "Ready to restore" when the preview page would offer the restore. */
+export function isReadyToRestore(read: PreviewRead, liveTenantExists: boolean): boolean {
+  return read.status === 'ok' && restoreBlockers(read.report, liveTenantExists).length === 0
 }
 
 /** Restore tables the backup lacks: the restore empties them for the tenant (N68 decision 5). */

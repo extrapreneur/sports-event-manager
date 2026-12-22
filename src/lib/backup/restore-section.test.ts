@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 
 import { RestorePreviewReport } from './restore-previews'
 import {
+  isReadyToRestore,
   parseSlotLabel,
   restoreBlockers,
   tablesToEmpty,
@@ -99,6 +100,37 @@ describe('restoreBlockers', () => {
         true
       )
     ).toEqual(['tenant-gone', 'blocking'])
+  })
+})
+
+describe('isReadyToRestore', () => {
+  it('is ready when the preview reads and nothing blocks', () => {
+    expect(isReadyToRestore({ status: 'ok', report: ready() }, true)).toBe(true)
+  })
+
+  it('is not ready when there is no preview or it cannot be read', () => {
+    expect(isReadyToRestore({ status: 'not-found' }, true)).toBe(false)
+    expect(isReadyToRestore({ status: 'error' }, true)).toBe(false)
+    expect(isReadyToRestore({ status: 'unconfigured' }, true)).toBe(false)
+  })
+
+  it('is not ready when the preview is in the old format', () => {
+    expect(
+      isReadyToRestore({ status: 'ok', report: ready({ source_etag: undefined }) }, true)
+    ).toBe(false)
+  })
+
+  it('is not ready when something in the preview blocks the restore', () => {
+    expect(
+      isReadyToRestore(
+        { status: 'ok', report: ready({ blocking: [{ table: 'events', columns: 'needed_a' }] }) },
+        true
+      )
+    ).toBe(false)
+  })
+
+  it('is not ready when the live tenant is gone', () => {
+    expect(isReadyToRestore({ status: 'ok', report: ready() }, false)).toBe(false)
   })
 })
 
