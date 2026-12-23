@@ -879,8 +879,8 @@ and the diff; only `RESTORE_DB_URL` writes.
       with personal data, including people the GDPR job has since
       anonymised. 28 days matches the backup slot rotation. Azure runs the
       rules about once a day, so a file may live a day longer.
-- [ ] Azure lifecycle rule `expire-removed-access-28-days` on the same
-      storage account (N95), **before the N95 merge**, or the first lists
+- [x] Azure lifecycle rule `expire-removed-access-28-days` on the same
+      storage account (N95, 2026-12-23), **before the N95 merge**, or the first lists
       outlive their 28 days: prefix `restore-removed-access/` (the whole container,
       `pending/` and `restored/`), delete 28 days after last modification.
       The lists hold personal data (§6, _The removed-access list_). Add it
