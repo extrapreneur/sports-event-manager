@@ -4,7 +4,8 @@ Board card N95. Follow-up to N68 (decision 14, section 6 (b) of
 `n68-tenant-restore-write-plan.md`). The file this card saves is read by N99,
 which shows it on the Backups page and lets the admin choose who gets put back.
 
-Revised 2026-12-23 after a cold evaluation of the first version.
+Revised 2026-12-23 after two evaluations. The second one's fixes are in
+"Linking the restore to its list", "Log safety" and the steps.
 
 ## The flow
 
@@ -90,6 +91,11 @@ backup's.
 - On top, an `access_lost` summary keyed by `user_id` (name, phone, which tables).
   It must contain every user in the preview's `access.lose`, `event_lose` and
   `participant_event_lose`.
+- Where `access_lost` gets name and phone: from the person's `officials` or
+  `participants` row. A user with only a `user_roles` row (for example a tenant
+  admin with no roster row) has neither: take the phone from `auth.users`, and
+  leave the name empty. `user_roles` holds no name or phone
+  (`0001_initial_schema.sql:30-36`).
 
 ## Where the rows are read from
 
@@ -146,12 +152,32 @@ carries it.
   (`restore-tenant.yml:196-206`) and to `needsNewPreview`
   (`src/lib/backup/restore-previews.ts:149`). Old previews then ask for a new
   preview, the same way the other `has(...)` checks do.
-- `restore-tenant.sh`/the workflow refuses a `preview_run_id` that is not digits.
+- `restore-tenant.sh`/the workflow refuses a `preview_run_id` or
+  `preview_run_attempt` that is not digits. Both go into the blob name.
+- **The pending list must still exist before the write.** A preview has no age
+  limit: the "Check the stored preview" step (`restore-tenant.yml:113-215`)
+  checks the slot, the version tag and the old-preview gate, not age. A preview on
+  day 1 and a restore on day 30 would commit after the 28-day rule deleted the
+  pending list, and the list would be gone for good. So that step refuses unless
+  `restore-removed-access/pending/<tenant>-<preview_run_id>-<attempt>.json`
+  exists ("Run a new preview"). It runs before the pre-restore snapshot (`:298`).
 - After the write commits (`steps.write.outputs.code == '0'`), copy
   `pending/<tenant>-<preview_run_id>-<attempt>.json` to
   `restored/<tenant>-<restore-run-id>.json`. Record `preview_run_id` in the
   `tenant_restored` audit row's `detail`. If the copy fails, the final check says
   so loudly. The pending file still exists until its own 28 days run out.
+- **How to copy:** `az storage blob copy start` returns before the copy is done.
+  Reuse the start → wait-for-status loop of "Save the undo point"
+  (`restore-tenant.yml:398-422`), with `--source-if-match` on the pending blob's
+  ETag.
+- **Exit 4 (commit state unknown)** skips the copy, because it only runs on exit 0
+  (`:385`). If the write did commit, copy the pending list by hand. Add that to
+  the exit-4 row of the runbook (`docs/ops/backup-and-restore.md:725`), next to
+  "save the undo point by hand".
+- **An undo makes a list too.** An undo is a preview and a restore with slot
+  `pre-restore` (`docs/ops/backup-and-restore.md:707`), so it also writes a
+  `restored/` list. That is intended: if N99 has put people back and the restore
+  is then undone, the list catches them again.
 
 ## Log safety (the repo is public)
 
@@ -164,6 +190,9 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   pattern at `diff-tenant.sh:487`): if that query fails, psql's error quotes the
   whole value, names and phones included, into stderr and from there into
   `restore-errors`.
+- Even without `-v`, a psql error can quote a row value (for example a failed
+  uuid or date conversion prints the bad value). That text goes to
+  `restore-errors`, which is private with no SAS: accepted.
 - No `set -x`, no bash variable holding rows.
 - Uploads and the copy use `--only-show-errors`.
 - The failure step never cats or uploads the list itself.
@@ -179,14 +208,16 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      preview upload, and fail the step if it fails. Add `preview_run_id` and
      `preview_run_attempt` to the preview report.
 - [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
-     jq gate requires `preview_run_id` (digits only). After a committed write, copy
-     the pending list to `restored/…`. Record `preview_run_id` in the audit
-     `detail`.
+     jq gate requires `preview_run_id` and `preview_run_attempt` (digits only).
+     "Check the stored preview" refuses when the pending list is missing. After a
+     committed write, copy the pending list to `restored/…` with the wait loop.
+     Record `preview_run_id` in the audit `detail`.
 - [ ] 4. `src/lib/backup/restore-previews.ts`: `needsNewPreview` requires
      `preview_run_id`. Update its test.
 - [ ] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
      shape, retention), the privacy rule (personal data, no SAS until N99), and
-     the 4th lifecycle rule in the checklist.
+     the 4th lifecycle rule in the checklist. In the §6 runbook's exit-4 row: "if
+     committed, also copy the pending list to `restored/` by hand".
 - [ ] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
      test scripts, not the fixture (the fixture is applied to both DBs). Rows with
      a `user_id` need `auth.users` in both DBs. Cases:
@@ -204,8 +235,9 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
     includes `preview_run_id`
 
-  The pending → restored copy is a workflow step against Azure. The harness
-  cannot run it, so test it on the first real restore.
+  The missing-pending-list check and the pending → restored copy are workflow
+  steps against Azure. The harness cannot run them, so test them on the first
+  real restore.
 
 - [ ] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
      one after the other: both use fixed DB names. Run the app tests for
@@ -234,6 +266,8 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 - Skip people anonymised or deleted since the list was made (GDPR job, deleted
   `auth.users`).
 - Task assignees cannot be put back from this file (decision 6).
+- Expect lists from undos too (slot `pre-restore`), and `access_lost` entries with
+  an empty name.
 
 ## Risks
 
