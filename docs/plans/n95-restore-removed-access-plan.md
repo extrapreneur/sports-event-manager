@@ -282,7 +282,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      `report/` or `$WORK`. Before the
      scratch schemas are dropped. Without `DIFF_RUN_ID` (the re-diff), mark the
      report `made_by_restore`.
-- [ ] 2. `.github/workflows/restore-tenant-diff.yml`: set `DIFF_RUN_ID` and the
+- [x] 2. `.github/workflows/restore-tenant-diff.yml`: set `DIFF_RUN_ID` and the
      attempt. Create the container `restore-removed-access` if missing, like
      `restore-previews` (`restore-tenant-diff.yml:207-210`). Upload the list to
      `pending/…` **before** the preview upload, fail the step if it fails, and
