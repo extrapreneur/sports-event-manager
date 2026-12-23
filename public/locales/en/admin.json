@@ -1117,6 +1117,7 @@
       "title": "Restore this tenant",
       "age": "Previewed {{when}}. The restore refuses if live data changed since then; run a new preview in that case.",
       "blocked": {
+        "after-restore": "A restore was made from this preview. Run a new preview to restore again.",
         "old-format": "This preview is from an older version and lacks what the restore needs. Run a new preview.",
         "slot-changed": "The backup in slot {{slot}} has changed since this preview was made. Run a new preview.",
         "slot-unchecked": "The backups could not be listed, so this page cannot check that slot {{slot}} still holds the backup this preview saw. Reload the page. If that does not help, see section 4c of the runbook — the access token may have expired.",

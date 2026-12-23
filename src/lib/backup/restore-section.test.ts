@@ -21,6 +21,8 @@ function ready(overrides: Record<string, unknown> = {}) {
     slot: '2 (ISO week 50, captured 2026-12-13T09:12:00Z)',
     source: 'weekly-slot-2.tar.gz',
     source_etag: '0x8DE1A2B3C4D5E6F',
+    preview_run_id: '12345678901',
+    preview_run_attempt: '1',
     tables_new_in_live: '',
     tables: [],
     missing_users: [],
@@ -87,6 +89,24 @@ describe('restoreBlockers', () => {
     expect(restoreBlockers(ready({ source_etag: undefined }), true, LISTINGS)).toEqual([
       'old-format',
     ])
+  })
+
+  it('needs a new preview when the preview run is missing (N95)', () => {
+    expect(restoreBlockers(ready({ preview_run_id: undefined }), true, LISTINGS)).toEqual([
+      'old-format',
+    ])
+  })
+
+  it('says only that a restore was made from a re-diff report (N95)', () => {
+    // As the restore's re-diff stores it: no preview run, made_by_restore set.
+    const after = ready({
+      preview_run_id: undefined,
+      preview_run_attempt: undefined,
+      made_by_restore: true,
+      tenant_in_live: false,
+    })
+    expect(restoreBlockers(after, true, LISTINGS)).toEqual(['after-restore'])
+    expect(isReadyToRestore({ status: 'ok', report: after }, true, LISTINGS)).toBe(false)
   })
 
   it('flags a tenant that no longer exists live', () => {

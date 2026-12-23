@@ -42,6 +42,7 @@ function currentSlotEtag(source: string, listings: SlotListings): SlotEtag {
 }
 
 export type RestoreBlocker =
+  | 'after-restore'
   | 'old-format'
   | 'slot-changed'
   | 'slot-unchecked'
@@ -56,6 +57,9 @@ export function restoreBlockers(
   liveTenantExists: boolean,
   listings: SlotListings
 ): RestoreBlocker[] {
+  // N95: the restore's re-diff stores a report with no preview run on purpose.
+  // Checked first, so a fresh report does not read as "older version".
+  if (report.made_by_restore) return ['after-restore']
   // An old report lacks the fields the others are read from: say only that.
   if (needsNewPreview(report)) return ['old-format']
   const blockers: RestoreBlocker[] = []

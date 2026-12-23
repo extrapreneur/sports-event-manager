@@ -410,7 +410,7 @@ lose access and whose roles change (`user_roles`), and which users regain or los
 come back, live columns the restore cannot fill (NOT NULL, no default, not in
 the backup), and per bucket how many files the restored rows refer to, how
 many of those are missing live and how many are missing from the archive.
-Reports stored before N68d still open, but a restore needs a new preview.
+Reports stored before N68d or N95 still open, but a restore needs a new preview.
 
 **The restore section (N68f).** At the bottom of the preview page, _Restore
 this tenant_ shows that report in words, read it before every run. Under the
@@ -424,8 +424,9 @@ part, top to bottom:
 - warnings: claim conflicts that come back as pending, restore tables that
   did not exist in the backup's week and **will be emptied** for the tenant
   (`new_in_live_fingerprints` in the report).
-- **Files**: per bucket, files missing live and missing from the backup, and
-  after a real restore, what the file step did.
+- **Files**: per bucket, files missing live and missing from the backup.
+  After a real restore, the section shows the after-restore reason, and the
+  Files card under it gives what the file step did.
 - the three workflow inputs to enter (`slot`, `tenant_id`, `tenant_name`)
   and a link to the workflow.
 - **Who gains or loses access (n)**, closed by default: one row per change,
@@ -435,8 +436,9 @@ part, top to bottom:
   left (often a removed official) shows as "No name in live (id …)".
 
 When the restore would refuse the preview anyway, the section shows only the
-reason, and usually a _Run a new preview_ link: a report from before N68d, a
-tenant deleted since, live columns the backup cannot fill, tables not yet
+reason (after a restore, also the Files card), and usually a _Run a new
+preview_ link: a report from before N68d or N95, a restore already made from
+the stored preview, a tenant deleted since, live columns the backup cannot fill, tables not yet
 classified in `supabase/tenant-restore-tables.txt`, a source the workflow
 does not offer, or the backup in the slot being replaced since the preview
 (its ETag differs; the restore workflow refuses that too). One more reason
@@ -507,6 +509,48 @@ Then redeploy prod. The first preview run creates the container if it does
 not exist yet; create it by hand
 (`az storage container create --name restore-previews --public-access off`)
 if you make the token first.
+
+**The removed-access list (N95).** A restore takes away whatever live has
+and the backup lacks: a role, an official, a participant link, a shift. The
+preview saves those rows, so N99 can later tell who lost access and give it
+back. Before the report upload, the preview run writes them to the private
+`restore-removed-access` container (created by the run if it does not exist):
+
+- `pending/<tenant-id>-<run-id>-<attempt>.json`: one per preview run. The
+  attempt keeps a "Re-run" from overwriting the first list. The report names
+  its list with `preview_run_id` and `preview_run_attempt`.
+- `restored/<tenant-id>-<restore-run-id>.json`: a copy the restore makes
+  right after it saves the undo point, only when the write committed (not on
+  a dry run). The file is the same as the pending one; the blob name carries
+  the restore's run id.
+
+The file holds, per table (`user_roles`, `officials`, `official_events`,
+`official_unavailability`, `participants`, `participant_stages`,
+`assignments`), each lost row as `missing_in_backup` (the live row) or
+`changed` (the live and the backup row), and `access_lost`: each user who
+loses access, with name, phone and the tables it was lost in. The report the
+restore's own re-diff stores builds no list and is marked `made_by_restore`.
+The Backups page then says "A restore was made from this preview", asks
+for a new preview, and still shows the Files card with the file step's counts.
+
+**It is personal data.** Names, phone numbers and whole rows, unlike the
+report. So the container has no SAS token: not the app's, and no other until
+N99 adds its own key, used only by its server code. Do not create one, and
+open a downloaded file locally only. Every file is deleted 28 days after it
+was last written, by the Azure lifecycle rule `expire-removed-access-28-days`
+(checklist below). A pending list from a preview that is never restored lives
+28 days from the preview. The `restored/` copy is a new file, so its 28 days
+start at the restore; the pending original stays until its own 28 days run
+out. Someone anonymised by the GDPR job in those days stays readable here
+until the file expires (accepted, 2026-12-23: at most 28 days, inside GDPR's
+one-month limit).
+
+```
+az storage blob download --connection-string "$BLOB_CONN_STR" \
+  --container-name restore-removed-access \
+  --name "restored/<tenant-id>-<restore-run-id>.json" \
+  --file removed-access.json --only-show-errors
+```
 
 The same diff can be run by hand: `scripts/ops/diff-tenant.sh <restored-db-url>
 <live-db-url> <tenant-id> <out-dir>`, after restoring a slot locally with
@@ -655,7 +699,9 @@ secret of that environment only, so no other workflow can reach it.
 
 1. Checks the stored preview: it is for this slot, and the slot's archive has
    the same ETag as when the preview was made. How old the preview is does
-   not matter (N68 decision 15).
+   not matter (N68 decision 15), but its removed-access list (§6) must exist
+   and be less than 27 days old, so the lifecycle rule cannot delete it
+   during the run.
 2. Checks the typed name against the tenant's name in prod (read-only).
 3. Downloads the archive with `--if-match` on that ETag, so Azure refuses the
    download if the weekly job replaced the slot in between, and restores it
@@ -666,9 +712,10 @@ secret of that environment only, so no other workflow can reach it.
 5. Runs `restore-tenant.sh`. On a dry run the transaction is rolled back.
 6. Only if the write committed: copies the pending file over
    `pre-restore.tar.gz` (its metadata comes along, and the run checks that it
-   did), then deletes the pending file. This comes before steps 7 and 8 on purpose:
-   once the write has committed, the undo point is saved even if the check
-   fails.
+   did), then deletes the pending file. Then copies the preview's
+   removed-access list from `pending/` to `restored/` (§6). This comes before
+   steps 7 and 8 on purpose: once the write has committed, the undo point and
+   the list are saved even if the check fails.
 7. Restores the files (N68e, `restore-tenant-files.sh`): uploads the files the
    restored rows point at that are missing live, from the archive's `storage/`
    folder. It never overwrites or deletes a file, only touches `<tenant-id>/`
@@ -689,9 +736,18 @@ Steps 6-9 are skipped on a dry run.
 
 - there is no preview for the tenant, or it is for another slot → run a new
   preview of this slot;
-- the stored preview is from an older version (made before N68d, so it lacks
-  what the restore needs): "The stored preview is from an older version. Run
-  a new preview." → run a new preview;
+- the stored preview is from an older version (made before N68d, or before
+  N95 so it names no removed-access list, so it lacks what the restore
+  needs): "The stored preview is from an older version. Run a new preview."
+  → run a new preview;
+- a restore was already made from the stored preview (the restore stores its
+  own report as the new preview): "A restore was made from this preview. Run
+  a new preview to restore again." → run a new preview;
+- the preview's removed-access list is missing (it expires after 28 days):
+  "The preview's removed-access list is missing (it expires after 28 days).
+  Run a new preview." Or it is more than 27 days old: "The preview's
+  removed-access list is more than 27 days old and could expire during this
+  run. Run a new preview." → run a new preview;
 - the archive changed since the preview (ETag), at the check or at the
   download, with a different message at each step. At the check (_Check the
   stored preview_): "The backup changed since the preview. Run a new
@@ -717,15 +773,16 @@ each step's outcome and the write's exit code.
 
 **When a run fails:**
 
-| Where it failed                                      | What is true                                                                          | What to do                                                                                                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Before the write (checks, download, snapshot)        | Nothing written. This run's pending file, if it uploaded one, is deleted.             | Fix the cause, run again.                                                                                                                                                               |
-| Refused: `pre-restore-pending.tar.gz` already exists | Nothing written. The pending file is kept: it may be an earlier run's undo point.     | Investigate that run first (exit-4 row). Never delete it before checking.                                                                                                               |
-| The write, exit 1–3                                  | Nothing written. The pending file is deleted.                                         | Read `error-<tenant-id>.txt`.                                                                                                                                                           |
-| The write, exit 4, or the run cancelled during it    | The write may have committed. The pending file is kept.                               | Look for the `tenant_restored` audit row with this run id, `actor_user_id IS NULL` only (§6.1). Committed: save the undo point by hand (below). Not committed: delete the pending file. |
-| Saving the undo point, after a commit                | Restore committed. The pending file is kept: it is the undo point.                    | Save the undo point by hand (below).                                                                                                                                                    |
-| Restoring the files, after a commit                  | Restore committed, undo point saved, new preview stored. Some files are missing live. | Upload the missing files by hand (path list: `files-<tenant-id>.txt` in `restore-errors`). Do not rerun: a rerun's snapshot replaces the undo point.                                    |
-| The check after the restore                          | Restore committed, undo point saved, new preview stored.                              | See below.                                                                                                                                                                              |
+| Where it failed                                      | What is true                                                                          | What to do                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the write (checks, download, snapshot)        | Nothing written. This run's pending file, if it uploaded one, is deleted.             | Fix the cause, run again.                                                                                                                                                                                                                                             |
+| Refused: `pre-restore-pending.tar.gz` already exists | Nothing written. The pending file is kept: it may be an earlier run's undo point.     | Investigate that run first (exit-4 row). Never delete it before checking.                                                                                                                                                                                             |
+| The write, exit 1–3                                  | Nothing written. The pending file is deleted.                                         | Read `error-<tenant-id>.txt`.                                                                                                                                                                                                                                         |
+| The write, exit 4, or the run cancelled during it    | The write may have committed. The pending file is kept.                               | Look for the `tenant_restored` audit row with this run id, `actor_user_id IS NULL` only (§6.1). Committed: save the undo point by hand (below), and also copy the pending removed-access list to `restored/` by hand (below). Not committed: delete the pending file. |
+| Saving the undo point, after a commit                | Restore committed. The pending file is kept: it is the undo point.                    | Save the undo point by hand (below).                                                                                                                                                                                                                                  |
+| Copying the removed-access list, after a commit      | Restore committed, undo point saved. The list is still under `pending/`.              | Copy it to `restored/` by hand (below), before the pending list's 28 days run out. The error message names both blobs.                                                                                                                                                |
+| Restoring the files, after a commit                  | Restore committed, undo point saved, new preview stored. Some files are missing live. | Upload the missing files by hand (path list: `files-<tenant-id>.txt` in `restore-errors`). Do not rerun: a rerun's snapshot replaces the undo point.                                                                                                                  |
+| The check after the restore                          | Restore committed, undo point saved, new preview stored.                              | See below.                                                                                                                                                                                                                                                            |
 
 **"N restore table(s) still differ from the backup."** Expected when the
 preview listed users deleted since the backup: their rows are deleted or
@@ -745,6 +802,24 @@ az storage blob show --connection-string "$BLOB_CONN_STR" \
   --query "[properties.copy.status, metadata.runid]" -o tsv
 az storage blob delete --connection-string "$BLOB_CONN_STR" \
   --container-name db-snapshots --name pre-restore-pending.tar.gz
+```
+
+**Copying the removed-access list by hand** (same connection string). The run
+ids are in the error message: the preview's run id and attempt, and this
+restore's run id. Do not delete the pending list afterwards: the lifecycle
+rule does.
+
+```
+az storage blob copy start --connection-string "$BLOB_CONN_STR" \
+  --source-container restore-removed-access \
+  --source-blob "pending/<tenant-id>-<preview-run-id>-<attempt>.json" \
+  --destination-container restore-removed-access \
+  --destination-blob "restored/<tenant-id>-<restore-run-id>.json"
+# Expect "success":
+az storage blob show --connection-string "$BLOB_CONN_STR" \
+  --container-name restore-removed-access \
+  --name "restored/<tenant-id>-<restore-run-id>.json" \
+  --query properties.copy.status -o tsv
 ```
 
 **What a dry run tests, and what it does not.** It tests every check, the
@@ -799,8 +874,9 @@ and the diff; only `RESTORE_DB_URL` writes.
       named `pre-restore-<date>_...` (§4). It sits next to the older rule
       `expire-db-snapshots-90-days` (all of `db-snapshots/`, 90 days), which
       must stay. `az storage account management-policy create` replaces the
-      whole policy, so any change must include all three rules (this one,
-      `expire-db-snapshots-90-days` and `expire-restore-errors-28-days`).
+      whole policy, so any change must include every rule (this one,
+      `expire-db-snapshots-90-days`, `expire-restore-errors-28-days` and,
+      since N95, `expire-removed-access-28-days`).
 - [x] Azure lifecycle rule `expire-restore-errors-28-days` on the same
       storage account (2026-12-22, B55): prefix `restore-errors/` (the whole
       container, so both `error-<tenant-id>.txt` and `files-<tenant-id>.txt`),
@@ -808,6 +884,43 @@ and the diff; only `RESTORE_DB_URL` writes.
       with personal data, including people the GDPR job has since
       anonymised. 28 days matches the backup slot rotation. Azure runs the
       rules about once a day, so a file may live a day longer.
+- [x] Azure lifecycle rule `expire-removed-access-28-days` on the same
+      storage account (N95, 2026-12-23), **before the N95 merge**, or the first lists
+      outlive their 28 days: prefix `restore-removed-access/` (the whole container,
+      `pending/` and `restored/`), delete 28 days after last modification.
+      The lists hold personal data (§6, _The removed-access list_). Add it
+      to the policy that is there, so the other three rules stay:
+
+      ```
+      RG="$(az storage account show --name sportsevtmgrprodsnaps --query resourceGroup -o tsv)"
+      az storage account management-policy show --account-name sportsevtmgrprodsnaps \
+        --resource-group "$RG" --query policy > policy.json
+      jq '.rules += [{"name": "expire-removed-access-28-days", "enabled": true,
+        "type": "Lifecycle", "definition": {
+          "filters": {"blobTypes": ["blockBlob"], "prefixMatch": ["restore-removed-access/"]},
+          "actions": {"baseBlob": {"delete": {"daysAfterModificationGreaterThan": 28}}}}}]' \
+        policy.json > policy-new.json
+      jq -r '.rules[].name' policy-new.json   # expect all four names
+      az storage account management-policy create --account-name sportsevtmgrprodsnaps \
+        --resource-group "$RG" --policy @policy-new.json
+      az storage account management-policy show --account-name sportsevtmgrprodsnaps \
+        --resource-group "$RG" --query "policy.rules[].name" -o tsv   # four names again
+      ```
+
+- [x] Blob versioning and soft delete off on the same storage account (N95,
+      checked 2026-12-23: both off),
+      before the N95 merge. With either on, a list the lifecycle rule
+      deletes survives as an old version or a soft-deleted blob, with its
+      names and phone numbers, past the 28 days. Check:
+
+      ```
+      az storage account blob-service-properties show --account-name sportsevtmgrprodsnaps         --resource-group "$RG"         --query "{versioning: isVersioningEnabled, softDelete: deleteRetentionPolicy.enabled}"
+      # expect both false (or null)
+      ```
+
+      If either is on, stop and decide before the merge: turning it off
+      changes every container on the account, the dumps included.
+
 - [ ] The copy-metadata test above.
 - [ ] N68a (`tenant_restored` audit action) in prod before the first run,
       dry runs included: the audit insert comes before the dry-run rollback.

@@ -203,7 +203,9 @@ check_nothing_written() {
 
 preview() {
   rm -rf "${OUT}/p"
-  DIFF_SOURCE=weekly-slot-0.tar.gz "${DIFF}" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/p" >/dev/null 2>"${OUT}/preview.err" ||
+  # As the preview workflow runs it (N95): with a run id, so the report names
+  # its removed-access list and the audit row records the run.
+  DIFF_SOURCE=weekly-slot-0.tar.gz DIFF_RUN_ID=777 DIFF_RUN_ATTEMPT=1 DIFF_LIST_FILE="${OUT}/list.json"     "${DIFF}" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/p" >/dev/null 2>"${OUT}/preview.err" ||
     {
       echo "preview failed:"
       cat "${OUT}/preview.err"
@@ -361,9 +363,10 @@ check "table missing from the backup: tenant B's tick kept" \
 check "audit: one tenant_restored row" "$(audits)" "1"
 check "audit: the row's fields" \
   "$(sql_live -c "SELECT concat_ws('|', actor_user_id IS NULL, actor_role, tenant_id = '${TENANT_A}', target_type,
-       target_id = '${TENANT_A}', detail ->> 'source', detail ->> 'run_id', (detail ->> 'preview_generated_at') IS NOT NULL)
+       target_id = '${TENANT_A}', detail ->> 'source', detail ->> 'run_id', (detail ->> 'preview_generated_at') IS NOT NULL,
+       detail ->> 'preview_run_id')
      FROM public.audit_events WHERE action = 'tenant_restored'")" \
-  "t|system_admin|t|tenant|t|weekly-slot-0.tar.gz|12345|t"
+  "t|system_admin|t|tenant|t|weekly-slot-0.tar.gz|12345|t|777"
 
 echo "==> 8. A rerun with the same preview"
 restore 8.out

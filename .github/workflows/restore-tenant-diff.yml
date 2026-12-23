@@ -14,7 +14,10 @@ name: 'Tenant restore preview (read-only)'
 #      (scripts/ops/diff-tenant.sh). Prod is only read, inside READ ONLY
 #      transactions, through PROD_DB_URL — the same credential the weekly
 #      backup job already dumps the whole database with.
-#   4. Stores the report in the private `restore-previews` container of the
+#   4. Stores the list of what the restore would remove (N95) in the private
+#      `restore-removed-access` container, as
+#      pending/<tenant-id>-<run-id>-<attempt>.json. Only after that:
+#   5. Stores the report in the private `restore-previews` container of the
 #      prod snapshot storage account, as preview-<tenant-id>.json. The
 #      system admin reads it on System admin -> Backups.
 #
@@ -27,7 +30,9 @@ name: 'Tenant restore preview (read-only)'
 #
 # The restored copy holds real prod data, phone numbers included. It lives only
 # on this runner's disk and is gone when the job ends. The report holds counts
-# and ids, never values (see diff-tenant.sh).
+# and ids, never values (see diff-tenant.sh). The removed-access list does hold
+# values (whole rows, names and phones): it is never printed, and goes only to
+# restore-removed-access, a private container no SAS reaches (N95).
 #
 # Restoring for real is .github/workflows/restore-tenant.yml (N68d), which
 # starts from this preview. See docs/ops/backup-and-restore.md §6.
@@ -170,6 +175,11 @@ jobs:
           DIFF_SLOT: ${{ steps.meta.outputs.label }}
           DIFF_SOURCE: ${{ steps.meta.outputs.blob }}
           DIFF_SOURCE_ETAG: ${{ steps.meta.outputs.etag }}
+          # N95: build the removed-access list. diff-tenant.sh also writes the
+          # run id and attempt into the report, which links the restore to it.
+          DIFF_RUN_ID: ${{ github.run_id }}
+          DIFF_RUN_ATTEMPT: ${{ github.run_attempt }}
+          DIFF_LIST_FILE: ${{ runner.temp }}/removed-access.json
         run: |
           [ -n "$LIVE_DB_URL" ] || { echo "::error::PROD_DB_URL secret is not set"; exit 1; }
           # Archives from before ISO week 44 carry no storage/ directory; the
@@ -193,6 +203,33 @@ jobs:
           # Prod files (avatars, logos). The runner is thrown away anyway;
           # this keeps them off disk for the rest of the job.
           rm -rf restored-storage-*
+
+      - name: Store the removed-access list
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          LIST: ${{ runner.temp }}/removed-access.json
+        run: |
+          # N95. Before the report, on purpose: if this upload fails, the step
+          # fails and no preview is stored, so no restore can start from a
+          # preview whose list is missing. The list holds names and phones:
+          # never cat it, never pass it to a command that could echo it.
+          # restore-removed-access is private with no SAS (the app's read SAS
+          # covers only restore-previews). A lifecycle rule deletes its blobs
+          # 28 days after last modification. The run id and attempt keep the
+          # name unique per run, a "Re-run" included, so no --overwrite.
+          [ -s "$LIST" ] || { echo "::error::The removed-access list was not written."; exit 1; }
+          az storage container create --connection-string "$BLOB_CONN_STR" \
+            --name restore-removed-access --public-access off --only-show-errors >/dev/null
+          az storage blob upload --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-removed-access \
+            --name "pending/${TENANT_ID}-${RUN_ID}-${RUN_ATTEMPT}.json" \
+            --file "$LIST" \
+            --content-type application/json \
+            --only-show-errors >/dev/null
+          rm -f "$LIST"
 
       - name: Store the report where the Backups page reads it
         env:

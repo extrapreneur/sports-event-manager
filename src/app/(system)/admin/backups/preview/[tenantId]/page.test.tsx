@@ -208,6 +208,8 @@ describe('RestorePreviewPage', () => {
       slot: '2 (ISO week 50, captured 2026-12-13T09:12:00Z)',
       source: 'weekly-slot-2.tar.gz',
       source_etag: '0x8DE1A2B3C4D5E6F',
+      preview_run_id: '12345678901',
+      preview_run_attempt: '1',
       tables_new_in_live: ['admin_guide_dismissals', 'task_items'],
       new_in_live_fingerprints: { task_items: 'aa' },
       access: {
@@ -264,6 +266,31 @@ describe('RestorePreviewPage', () => {
 
       expect(screen.getByText(/backup in slot 2 has changed since this preview/)).toBeTruthy()
       expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('after a restore, gives the reason and still shows what the file step did', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: {
+          ...ready,
+          made_by_restore: true,
+          files_restore: {
+            uploaded: 5,
+            already_live: 2,
+            skipped_gdpr: 0,
+            missing_from_backup: 1,
+            failed: 0,
+          },
+        },
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/A restore was made from this preview/)).toBeTruthy()
+      expect(
+        screen.getByText('Last restore: 5 files uploaded, 0 failed, 1 not in the backup.')
+      ).toBeTruthy()
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 

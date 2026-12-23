@@ -63,6 +63,8 @@ function report(tenantId: string, overrides: Record<string, unknown> = {}) {
     slot: '3 (ISO week 47, captured 2026-11-23T09:12:00Z)',
     source: 'weekly-slot-3.tar.gz',
     source_etag: '0x8DE1A2B3C4D5E6F',
+    preview_run_id: '12345678901',
+    preview_run_attempt: '1',
     tables_new_in_live: '',
     tables: [],
     missing_users: [],

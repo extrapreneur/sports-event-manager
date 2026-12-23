@@ -97,6 +97,9 @@ const FilesRestore = z.object({
   failed: z.number(),
 })
 
+const runId = z.union([z.string(), z.number()]).transform(String)
+const DIGITS = /^[0-9]+$/
+
 export const RestorePreviewReport = z.object({
   tenant_id: z.guid(),
   tenant_in_live: z.boolean(),
@@ -133,6 +136,14 @@ export const RestorePreviewReport = z.object({
   // step ran (an undo, an archive without Storage files). Not a reason for a
   // new preview, so needsNewPreview does not look at it.
   files_restore: FilesRestore.nullable().default(null),
+  // N95: the preview run that saved the removed-access list. The restore copies
+  // that list by these ids, so a report without them needs a new preview.
+  // Written as text; a number is accepted the way the workflow's jq gate does.
+  preview_run_id: runId.optional(),
+  preview_run_attempt: runId.optional(),
+  // N95: true on the report the restore's re-diff stores. A second restore from
+  // it needs a new preview (restoreBlockers: after-restore).
+  made_by_restore: z.boolean().default(false),
 })
 
 export type RestorePreviewReport = z.infer<typeof RestorePreviewReport>
@@ -144,7 +155,8 @@ export type TableDiff = z.infer<typeof TableDiff>
  * from it. Checked: source,
  * source_etag, access (and its event_regain / event_lose and, since N68d,
  * participant_event_regain / participant_event_lose),
- * claim_conflicts_returning, blocking and files.
+ * claim_conflicts_returning, blocking and files; since N95 also preview_run_id
+ * and preview_run_attempt, digits only, as restore-tenant.yml's jq gate requires.
  */
 export function needsNewPreview(report: RestorePreviewReport): boolean {
   return (
@@ -158,7 +170,9 @@ export function needsNewPreview(report: RestorePreviewReport): boolean {
         report.access.participant_event_lose === undefined)) ||
     report.claim_conflicts_returning === undefined ||
     report.blocking === undefined ||
-    report.files === undefined
+    report.files === undefined ||
+    !DIGITS.test(report.preview_run_id ?? '') ||
+    !DIGITS.test(report.preview_run_attempt ?? '')
   )
 }
 
