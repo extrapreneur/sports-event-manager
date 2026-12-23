@@ -427,6 +427,37 @@ lcheck "access_lost is exactly lose + role_changes + event_lose + participant_ev
         UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(r -> 'access' -> 'event_lose') x
         UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(r -> 'access' -> 'participant_event_lose') x) s)"
 
+echo "==> A list table the backup lacks (N95)..."
+# The restore empties a restore table the backup lacks, so every live row of
+# the tenant is lost. Last, on purpose: it drops the table from the backup.
+UNAVAIL_A="$(sql_live -c "SELECT count(*) FROM public.official_unavailability WHERE tenant_id = '${TENANT_A}'")"
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "DROP TABLE public.official_unavailability"
+mkdir -p "${OUT}/n95-no-table"
+DIFF_SOURCE=weekly-slot-0.tar.gz DIFF_RUN_ID=124 DIFF_RUN_ATTEMPT=1 DIFF_LIST_FILE="${OUT}/n95-no-table/list.json" \
+  "${REPO}/scripts/ops/diff-tenant.sh" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/n95-no-table" >/dev/null
+ncheck() { # $1 = description, $2 = SQL expression over l (this run's list), r (its report)
+  if [[ "$(printf 'SELECT (%s) FROM (SELECT %s AS l, %s AS r) s' "$2" \
+    "$(lit "${OUT}/n95-no-table/list.json")" "$(lit "${OUT}/n95-no-table/report.json")" |
+    psql "${BACKUP_DB_URL}" -X -At -v ON_ERROR_STOP=1 | tr -d '\r')" == "t" ]]; then
+    pass "$1"
+  else
+    fail "$1"
+  fi
+}
+ncheck "table missing from the backup: in tables_new_in_live" \
+  "r ->> 'tables_new_in_live' LIKE '%official_unavailability%'"
+ncheck "table missing from the backup: every live row of tenant A, as missing_in_backup" \
+  "${UNAVAIL_A} > 0
+   AND jsonb_array_length(l -> 'tables' -> 'official_unavailability') = ${UNAVAIL_A}
+   AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(l -> 'tables' -> 'official_unavailability') e
+                   WHERE e ->> 'kind' <> 'missing_in_backup' OR e -> 'live' ->> 'tenant_id' <> '${TENANT_A}'
+                      OR coalesce(e -> 'backup', 'null'::jsonb) <> 'null'::jsonb)"
+ncheck "table missing from the backup: the whole live row is saved" \
+  "$(entry official_unavailability "e -> 'live' ->> 'id' = md5('n95-absence')::uuid::text") -> 'live'
+   ?& ARRAY['official_id', 'starts_at', 'ends_at', 'created_by_role']"
+ncheck "table missing from the backup: its rows' owner is in access_lost, with the table" \
+  "$(lost "${NEW_OFF_USER}") -> 'tables' ? 'official_unavailability'"
+
 if [[ ${FAILED} -ne 0 ]]; then
   echo "RESULT: FAIL"
   exit 1

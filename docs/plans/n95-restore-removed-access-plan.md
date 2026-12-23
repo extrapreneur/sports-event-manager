@@ -308,7 +308,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      `restored/` by hand". A new row "Copying the removed-access list, after a
      commit": copy `pending/` to `restored/` by hand, before the pending list's 28
      days run out.
-- [ ] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
+- [x] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
      test scripts, not the fixture (the fixture is applied to both DBs). Rows with
      a `user_id` need `auth.users` in both DBs. Cases:
   - a tenant admin who only has a `user_roles` row in live
@@ -342,7 +342,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   The pending-list checks (missing, older than 27 days) and the copy are
   workflow steps against Azure. The harness cannot run them: see step 8.
 
-- [ ] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
+- [x] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
      one after the other: both use fixed DB names. Run the app tests for
      `restore-previews.ts`.
 - [ ] 8. After merge, test the Azure steps on the "Eddo testar" tenant in prod
