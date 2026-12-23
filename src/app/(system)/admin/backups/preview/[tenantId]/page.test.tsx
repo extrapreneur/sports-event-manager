@@ -208,6 +208,8 @@ describe('RestorePreviewPage', () => {
       slot: '2 (ISO week 50, captured 2026-12-13T09:12:00Z)',
       source: 'weekly-slot-2.tar.gz',
       source_etag: '0x8DE1A2B3C4D5E6F',
+      preview_run_id: '12345678901',
+      preview_run_attempt: '1',
       tables_new_in_live: ['admin_guide_dismissals', 'task_items'],
       new_in_live_fingerprints: { task_items: 'aa' },
       access: {

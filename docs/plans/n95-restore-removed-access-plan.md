@@ -296,7 +296,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      `!inputs.dry_run && steps.write.outputs.code == '0' && !cancelled()`: copy the
      pending list to `restored/…` with the wait loop. Record `preview_run_id` in
      the audit `detail`.
-- [ ] 4. App: `src/lib/backup/restore-previews.ts` — `needsNewPreview` requires
+- [x] 4. App: `src/lib/backup/restore-previews.ts` — `needsNewPreview` requires
      `preview_run_id`, and the schema reads `made_by_restore`.
      `src/lib/backup/restore-section.ts` — new blocker `after-restore`, checked
      before `old-format`. Its text in `public/locales/en/admin.json` and

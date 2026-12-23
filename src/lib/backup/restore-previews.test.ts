@@ -83,6 +83,8 @@ function n68bReport(overrides: Record<string, unknown> = {}) {
     claim_conflicts_returning: 2,
     blocking: [{ table: 'events', columns: 'needed_a needed_b' }],
     files: [{ bucket: 'avatars', referenced: 3, missing_live: 1, missing_from_archive: 0 }],
+    preview_run_id: '12345678901',
+    preview_run_attempt: '1',
     ...overrides,
   }
 }
@@ -262,19 +264,25 @@ describe('readRestorePreview', () => {
     expect(needsNewPreview(without.report)).toBe(false)
   })
 
-  it.each(['source', 'access', 'claim_conflicts_returning', 'blocking', 'files', 'source_etag'])(
-    'needs a new preview when %s is missing',
-    async (field) => {
-      const { [field]: _removed, ...without } = n68bReport() as Record<string, unknown>
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(without)))
+  it.each([
+    'source',
+    'access',
+    'claim_conflicts_returning',
+    'blocking',
+    'files',
+    'source_etag',
+    'preview_run_id',
+    'preview_run_attempt',
+  ])('needs a new preview when %s is missing', async (field) => {
+    const { [field]: _removed, ...without } = n68bReport() as Record<string, unknown>
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(without)))
 
-      const result = await readRestorePreview(TENANT)
+    const result = await readRestorePreview(TENANT)
 
-      expect(result.status).toBe('ok')
-      if (result.status !== 'ok') return
-      expect(needsNewPreview(result.report)).toBe(true)
-    }
-  )
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
 
   it.each(['event_regain', 'event_lose', 'participant_event_regain', 'participant_event_lose'])(
     'needs a new preview when access.%s is missing',
@@ -300,6 +308,56 @@ describe('readRestorePreview', () => {
     expect(result.status).toBe('ok')
     if (result.status !== 'ok') return
     expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it.each([
+    ['preview_run_id', ''],
+    ['preview_run_id', '123abc'],
+    ['preview_run_attempt', '1; rm'],
+  ])('needs a new preview when %s is %j (N95: not digits)', async (field, value) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport({ [field]: value }))))
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(needsNewPreview(result.report)).toBe(true)
+  })
+
+  it('reads the preview run ids as text, also when stored as numbers (N95)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(n68bReport({ preview_run_id: 12345678901, preview_run_attempt: 2 }))
+        )
+    )
+
+    const result = await readRestorePreview(TENANT)
+
+    expect(result.status).toBe('ok')
+    if (result.status !== 'ok') return
+    expect(result.report.preview_run_id).toBe('12345678901')
+    expect(result.report.preview_run_attempt).toBe('2')
+    expect(needsNewPreview(result.report)).toBe(false)
+  })
+
+  it('reads made_by_restore, false when absent (N95)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json(n68bReport({ made_by_restore: true })))
+    )
+    const marked = await readRestorePreview(TENANT)
+    expect(marked.status).toBe('ok')
+    if (marked.status !== 'ok') return
+    expect(marked.report.made_by_restore).toBe(true)
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(n68bReport())))
+    const plain = await readRestorePreview(TENANT)
+    expect(plain.status).toBe('ok')
+    if (plain.status !== 'ok') return
+    expect(plain.report.made_by_restore).toBe(false)
   })
 
   it('keeps null event and participant access lists and does not need a new preview', async () => {

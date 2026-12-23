@@ -1117,6 +1117,7 @@
       "title": "Återställ den här kunden",
       "age": "Förhandsvisad {{when}}. Återställningen vägrar om live-data har ändrats sedan dess; kör då en ny förhandsvisning.",
       "blocked": {
+        "after-restore": "En återställning har gjorts från den här förhandsvisningen. Kör en ny förhandsvisning för att återställa igen.",
         "old-format": "Förhandsvisningen är från en äldre version och saknar det återställningen behöver. Kör en ny förhandsvisning.",
         "slot-changed": "Backupen i plats {{slot}} har ändrats sedan förhandsvisningen gjordes. Kör en ny förhandsvisning.",
         "slot-unchecked": "Backuperna kunde inte listas, så sidan kan inte kontrollera att plats {{slot}} fortfarande har backupen som förhandsvisningen såg. Ladda om sidan. Hjälper inte det, se avsnitt 4c i runbooken — åtkomsttoken kan ha gått ut.",
