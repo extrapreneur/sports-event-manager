@@ -301,7 +301,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      `src/lib/backup/restore-section.ts` — new blocker `after-restore`, checked
      before `old-format`. Its text in `public/locales/en/admin.json` and
      `public/locales/sv/admin.json`. Update the tests of both files.
-- [ ] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
+- [x] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
      shape, retention), the privacy rule (personal data, no SAS until N99), and
      the 4th lifecycle rule in the checklist. In the §6 runbook's exit-4 /
      cancelled-during-the-write row: "if committed, also copy the pending list to
@@ -335,6 +335,9 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
     every table (`n25_live` unchanged)
   - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
     includes `preview_run_id`
+  - one of the 7 list tables missing from the backup (exists in live only) →
+    its live rows are in the list as `missing_in_backup` (review finding 3 on
+    steps 1-3, 2026-12-23: moved here, skip it in `/fix`)
 
   The pending-list checks (missing, older than 27 days) and the copy are
   workflow steps against Azure. The harness cannot run them: see step 8.
