@@ -4,8 +4,8 @@ Board card N95. Follow-up to N68 (decision 14, section 6 (b) of
 `n68-tenant-restore-write-plan.md`). The file this card saves is read by N99,
 which shows it on the Backups page and lets the admin choose who gets put back.
 
-Revised 2026-12-23 after two evaluations. The second one's fixes are in
-"Linking the restore to its list", "Log safety" and the steps.
+Revised 2026-12-23 after two evaluations and a path sweep (see "Path sweep"). Any
+change to the flow must be checked against that table again.
 
 ## The flow
 
@@ -161,19 +161,37 @@ carries it.
   pending list, and the list would be gone for good. So that step refuses unless
   `restore-removed-access/pending/<tenant>-<preview_run_id>-<attempt>.json`
   exists ("Run a new preview"). It runs before the pre-restore snapshot (`:298`).
-- After the write commits (`steps.write.outputs.code == '0'`), copy
+- **It must also be younger than 27 days.** A pending list 27.9 days old passes an
+  "exists" check, and the 28-day rule can delete it during the restore run (which
+  includes a dump of all of prod). The write would commit and the copy fail. So
+  the same step refuses a pending list whose last-modified time is more than 27
+  days ago ("Run a new preview"), read with the same `az storage blob show` call.
+- After a real write commits, copy
   `pending/<tenant>-<preview_run_id>-<attempt>.json` to
   `restored/<tenant>-<restore-run-id>.json`. Record `preview_run_id` in the
-  `tenant_restored` audit row's `detail`. If the copy fails, the final check says
-  so loudly. The pending file still exists until its own 28 days run out.
+  `tenant_restored` audit row's `detail`. If the copy fails, the step fails red
+  and the run says so. The pending file still exists until its own 28 days run
+  out.
+- **The copy step's place and condition:** right after "Save the undo point"
+  (`restore-tenant.yml:390`), with
+  `if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' && !cancelled() }}`,
+  the same condition as the re-diff (`:492`).
+  - `!inputs.dry_run`: a dry run is the default (`:61`), and its write step also
+    outputs `code=0` (`:374`). Without this, a dry run would put a list in
+    `restored/` for a restore that never happened.
+  - `!cancelled()`: without a status function, GitHub adds `success()`, so a
+    failed "Save the undo point" would skip the copy after a committed restore.
+  - Not the files step's condition (`:440`): it skips undos, and undos must make
+    a list.
 - **How to copy:** `az storage blob copy start` returns before the copy is done.
   Reuse the start → wait-for-status loop of "Save the undo point"
   (`restore-tenant.yml:398-422`), with `--source-if-match` on the pending blob's
   ETag.
-- **Exit 4 (commit state unknown)** skips the copy, because it only runs on exit 0
-  (`:385`). If the write did commit, copy the pending list by hand. Add that to
-  the exit-4 row of the runbook (`docs/ops/backup-and-restore.md:725`), next to
-  "save the undo point by hand".
+- **Exit 4 (commit state unknown), or a run cancelled after the commit,** skips
+  the copy: it only runs on exit 0 (`:385`) and not when cancelled. If the write
+  did commit, copy the pending list by hand. Add that to the exit-4 and
+  "cancelled during the write" row of the runbook
+  (`docs/ops/backup-and-restore.md:725`), next to "save the undo point by hand".
 - **An undo makes a list too.** An undo is a preview and a restore with slot
   `pre-restore` (`docs/ops/backup-and-restore.md:707`), so it also writes a
   `restored/` list. That is intended: if N99 has put people back and the restore
@@ -209,15 +227,18 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      `preview_run_attempt` to the preview report.
 - [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
      jq gate requires `preview_run_id` and `preview_run_attempt` (digits only).
-     "Check the stored preview" refuses when the pending list is missing. After a
-     committed write, copy the pending list to `restored/…` with the wait loop.
-     Record `preview_run_id` in the audit `detail`.
+     "Check the stored preview" refuses when the pending list is missing or more
+     than 27 days old. New copy step right after "Save the undo point", with
+     `!inputs.dry_run && steps.write.outputs.code == '0' && !cancelled()`: copy the
+     pending list to `restored/…` with the wait loop. Record `preview_run_id` in
+     the audit `detail`.
 - [ ] 4. `src/lib/backup/restore-previews.ts`: `needsNewPreview` requires
      `preview_run_id`. Update its test.
 - [ ] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
      shape, retention), the privacy rule (personal data, no SAS until N99), and
-     the 4th lifecycle rule in the checklist. In the §6 runbook's exit-4 row: "if
-     committed, also copy the pending list to `restored/` by hand".
+     the 4th lifecycle rule in the checklist. In the §6 runbook's exit-4 /
+     cancelled-during-the-write row: "if committed, also copy the pending list to
+     `restored/` by hand".
 - [ ] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
      test scripts, not the fixture (the fixture is applied to both DBs). Rows with
      a `user_id` need `auth.users` in both DBs. Cases:
@@ -235,13 +256,57 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
     includes `preview_run_id`
 
-  The missing-pending-list check and the pending → restored copy are workflow
-  steps against Azure. The harness cannot run them, so test them on the first
-  real restore.
+  The pending-list checks (missing, older than 27 days) and the copy are
+  workflow steps against Azure. The harness cannot run them: see step 8.
 
 - [ ] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
      one after the other: both use fixed DB names. Run the app tests for
      `restore-previews.ts`.
+- [ ] 8. After merge and the manual Azure steps, test the Azure steps on the "Eddo
+     testar" tenant in prod (free for live tests). Eddo runs the workflows:
+  - a preview → a `pending/` list exists
+  - a restore as a dry run → passes the checks, and **no** `restored/` list
+  - a real restore → a `restored/` list, a copy of the pending one
+
+## Path sweep
+
+Every new step against every path. "ok" means no effect or already handled; the
+fix for each ✗ is in "Linking the restore to its list". If the flow changes,
+fill this table in again before building.
+
+| Step             | Fails | Exit 4 | Dry run | Undo | Late | Re-run | Parallel |
+| ---------------- | ----- | ------ | ------- | ---- | ---- | ------ | -------- |
+| Build list       | ok¹   | n/a    | n/a     | ok   | n/a  | ok     | ok⁴      |
+| Upload pending   | ok¹   | n/a    | n/a     | ok   | n/a  | ok²    | ok⁴      |
+| Upload preview   | ok⁷   | n/a    | n/a     | ok   | n/a  | ok     | ok⁴      |
+| Gate             | ok    | n/a    | ok      | ok   | ✗ c  | ok     | ok⁴      |
+| Write            | ok    | ✗ d    | ok      | ok   | n/a  | ok³    | ok⁴      |
+| Copy             | ok⁵   | ✗ d    | ✗ a     | ✗ b  | ✗ c  | ok³    | ok⁴      |
+| Re-diff / report | ok⁶   | n/a    | n/a     | ok   | n/a  | ok     | ok⁴      |
+
+- ✗ a: a dry run would copy → `!inputs.dry_run` on the copy step.
+- ✗ b: the files step's condition skips undos → do not reuse it for the copy.
+- ✗ c: a list near 28 days old can expire mid-run → refuse older than 27 days.
+- ✗ d: exit 4, or cancelled after the commit → copy by hand (runbook).
+
+1. The preview fails and stores nothing. Its error output goes to the private
+   `restore-errors` container.
+2. A re-run keeps the run id. The attempt number in the blob name keeps it
+   unique.
+3. A re-run of a committed restore is refused: the preview was replaced without
+   `preview_run_id`, the fingerprints no longer match, or `pre-restore-pending`
+   exists. Nothing is copied twice.
+4. Both workflows share the concurrency group `restore-tenant-diff`
+   (`restore-tenant.yml:68-70`, `restore-tenant-diff.yml:51-53`), so they never
+   overlap.
+5. The copy step fails red. The re-diff still runs, because it uses
+   `!cancelled()`.
+6. If the re-diff fails, the old preview stays. A second restore is then refused
+   by the fingerprint check.
+7. A leftover pending list, harmless. It expires after 28 days.
+
+The sweep covers when and how each step runs. It does not re-check what gets
+saved ("What goes in the list"). That is covered by the harness cases in step 6.
 
 ## Manual steps (Eddo)
 
