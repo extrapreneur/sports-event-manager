@@ -27,6 +27,19 @@
 #   DIFF_STORAGE_DIR   the archive's Storage files as restore-prod-db.sh
 #                      extracted them (<dir>/<bucket>/<object name>). Unset or
 #                      empty: the archive has none, and the report says so.
+#   DIFF_RUN_ID        the preview's GitHub run id (digits). Set only by the
+#                      preview workflow (N95). Then the script also writes the
+#                      list of what the restore removes (see below) and puts
+#                      preview_run_id / preview_run_attempt in the report.
+#                      Unset (the restore's re-diff after its write, or a
+#                      rehearsal): no list, and the report gets
+#                      made_by_restore: true, so a second restore needs a new
+#                      preview.
+#   DIFF_RUN_ATTEMPT   the run's attempt number (digits). Required with
+#                      DIFF_RUN_ID.
+#   DIFF_LIST_FILE     where to write the list. Required with DIFF_RUN_ID.
+#                      Outside <out-dir> on purpose: the list holds names and
+#                      phones and goes to its own private container.
 #
 # Run by .github/workflows/restore-tenant-diff.yml. See docs/ops/backup-and-
 # restore.md §6.
@@ -47,6 +60,14 @@
 # names. Changed rows are described by which columns differ, not how.
 # The one exception: role_changes names the roles (e.g. tenant_admin). A role
 # label is not personal data, and "which role changes" is the point of it.
+#
+# THE LIST (N95) IS THE OPPOSITE: whole rows, names and phones included. Every
+# live row of user_roles, officials, official_events, official_unavailability,
+# participants, participant_stages and assignments that the restore deletes or
+# overwrites, plus access_lost: the users who lose something, with name and
+# phone. N99 reads it to put people back. It never goes to stdout, the report,
+# or a psql variable: written only with psql -o to DIFF_LIST_FILE. See
+# docs/plans/n95-restore-removed-access-plan.md.
 # ==============================================================================
 
 set -euo pipefail
@@ -75,6 +96,27 @@ fi
 if [[ "$RESTORED" == *"rauvaxuypujbeintnnoe"* ]]; then
   echo "ERROR: restored-db-url points at the PROD project. It must be the throwaway restore target." >&2
   exit 1
+fi
+
+# N95: the list of what the restore removes. Built only when DIFF_RUN_ID is
+# set; LIST is the file it goes to, empty when no list is built.
+LIST_TABLES=" user_roles officials official_events official_unavailability participants participant_stages assignments "
+LIST=""
+if [[ -n "${DIFF_RUN_ID:-}" ]]; then
+  # Both go into a blob name and into SQL: digits only.
+  if ! [[ "$DIFF_RUN_ID" =~ ^[0-9]+$ && "${DIFF_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: DIFF_RUN_ID and DIFF_RUN_ATTEMPT must be digits." >&2
+    exit 2
+  fi
+  if [[ -z "${DIFF_LIST_FILE:-}" ]]; then
+    echo "ERROR: DIFF_LIST_FILE is required with DIFF_RUN_ID." >&2
+    exit 2
+  fi
+  LIST="$DIFF_LIST_FILE"
+  # psql -o is a native program on Windows too: same reason as WORK below.
+  if command -v cygpath >/dev/null 2>&1; then
+    LIST="$(cygpath -m "$LIST")"
+  fi
 fi
 
 mkdir -p "$OUT"
@@ -110,6 +152,15 @@ live() {
     -c 'BEGIN READ ONLY' "$@" -c 'COMMIT' | tr -d '\r'
 }
 
+# N95: one table's full live rows (every live column, also those the local
+# stack lacks), one jsonb per row, into n95_live.<table>. Read after the
+# table's fingerprint, like the n25_live copy: a change in between makes the
+# restore refuse. CSV, not \copy's text format, which escapes backslashes.
+n95_copy() { # $1 = table, $2 = filter
+  live -c "\\copy (SELECT to_jsonb(t) FROM public.\"$1\" t WHERE $2) TO '$WORK/n95.csv' WITH CSV" >/dev/null
+  restored -c "\\copy n95_live.\"$1\" (row) FROM '$WORK/n95.csv' WITH CSV"
+}
+
 # The fingerprint query shared with the write (N68c), so both compute it the
 # same way. See the file.
 FINGERPRINT_SQL_FILE="$(dirname "$0")/tenant-fingerprint.sql"
@@ -141,6 +192,15 @@ live -At -F'|' -v tenant="$TENANT" -f "$SCOPE_SQL_FILE" | sed '/^$/d' >"$WORK/li
 cut -d'|' -f1 "$WORK/live_scope" | sort >"$WORK/live_scope_tables"
 NEW_IN_LIVE="$(comm -23 "$WORK/live_scope_tables" "$WORK/scope_tables" | paste -sd' ' -)"
 
+# N95 scratch schema: one (row jsonb) table per list table, filled below, and
+# _lost, the rows the restore deletes or overwrites. Never in n25_live: its
+# compare takes SELECT * there, and extra columns would change the report.
+if [[ -n "$LIST" ]]; then
+  restored -c 'DROP SCHEMA IF EXISTS n95_live CASCADE' -c 'CREATE SCHEMA n95_live' \
+    -c 'CREATE TABLE n95_live._lost (tbl text NOT NULL, kind text NOT NULL, live jsonb NOT NULL, backup jsonb)' \
+    -c "$(for T in $LIST_TABLES; do echo "CREATE TABLE n95_live.\"$T\" (row jsonb NOT NULL);"; done)"
+fi
+
 # The write empties a restore table that is new in live (N68 decision 5). It
 # must still refuse when live changed there since this preview, so those
 # tables get a live fingerprint too: {"table": "md5", ...}. Same query and
@@ -159,6 +219,12 @@ for TABLE in $NEW_IN_LIVE; do
   FINGERPRINT="$(live -At -v table="$TABLE" -v filter="$FILTER" -v order_by="${PK:-t::text}" \
     -f "$FINGERPRINT_SQL_FILE" | sed '/^$/d' | tail -n1)"
   NEW_FINGERPRINTS="${NEW_FINGERPRINTS:+$NEW_FINGERPRINTS, }\"$TABLE\": \"$FINGERPRINT\""
+  # N95: the restore empties a table the backup lacks, so every row is lost.
+  if [[ -n "$LIST" && "$LIST_TABLES" == *" $TABLE "* ]]; then
+    n95_copy "$TABLE" "$FILTER"
+    restored -c "INSERT INTO n95_live._lost (tbl, kind, live)
+                 SELECT '$TABLE', 'missing_in_backup', row FROM n95_live.\"$TABLE\""
+  fi
 done
 
 echo "==> Copying the tenant's live rows (read-only) into scratch schema n25_live..."
@@ -229,6 +295,47 @@ while IFS='|' read -r TABLE FILTER; do
   restored \
     -c "CREATE TABLE n25_live.\"$TABLE\" AS SELECT $COMMON FROM public.\"$TABLE\" WITH NO DATA" \
     -c "\\copy n25_live.\"$TABLE\" ($COMMON) FROM '$WORK/live.csv' WITH CSV"
+
+  # N95: the live rows the restore deletes or overwrites. Decided on the typed
+  # rows (n25_live against the backup, as the report's compare), never by
+  # comparing JSON text from two databases. The jsonb row is only the payload
+  # saved for N99, matched to its typed row by key.
+  if [[ -n "$LIST" && -n "$PK" && "$LIST_TABLES" == *" $TABLE "* ]]; then
+    n95_copy "$TABLE" "$FILTER"
+    # user_roles is unique per (user, tenant), and its id differs between a
+    # backup and live: same user, same tenant = one row, changed or not.
+    KEY="$PK"
+    [[ "$TABLE" == "user_roles" ]] && KEY="user_id,tenant_id"
+    key_join() { echo "$KEY" | tr ',' '\n' | awk -v a="$1" -v b="$2" '{printf "%s%s.%s = %s.%s", (NR>1?" AND ":""), a, $0, b, $0}'; }
+    # A participant unlinked in live and linked in the backup, and otherwise
+    # the same, gains a link on restore: not a loss.
+    GAIN_ONLY="false"
+    if [[ "$TABLE" == "participants" ]]; then
+      GAIN_ONLY="(l0).user_id IS NULL AND (b).user_id IS NOT NULL
+                 AND (to_jsonb(b) - '_backup' - 'user_id') = (to_jsonb(l0) - 'user_id')
+                 AND NOT live_only_set"
+    fi
+    restored -c "
+      INSERT INTO n95_live._lost (tbl, kind, live, backup)
+      WITH b AS (SELECT $COMMON, to_jsonb(t) AS _backup FROM public.\"$TABLE\" t WHERE $FILTER),
+           lj AS (SELECT p.*, j.row AS _row FROM n95_live.\"$TABLE\" j
+                  CROSS JOIN LATERAL jsonb_populate_record(NULL::n25_live.\"$TABLE\", j.row) p),
+           pairs AS (
+             SELECT l0, b, lj._row,
+                    -- A column only live has: the restore resets it, so a row
+                    -- with a value there changes even if the shared ones match.
+                    EXISTS (SELECT 1 FROM unnest(string_to_array('$ONLY_LIVE', ' ')) c(col)
+                            WHERE jsonb_typeof(lj._row -> c.col) <> 'null') AS live_only_set
+             FROM n25_live.\"$TABLE\" l0
+             JOIN lj ON $(key_join l0 lj)
+             LEFT JOIN b ON $(key_join b l0))
+      SELECT '$TABLE', 'missing_in_backup', _row, NULL FROM pairs WHERE (b).\"_backup\" IS NULL
+      UNION ALL
+      SELECT '$TABLE', 'changed', _row, (b).\"_backup\" FROM pairs
+      WHERE (b).\"_backup\" IS NOT NULL
+        AND ((to_jsonb(b) - '_backup') IS DISTINCT FROM to_jsonb(l0) OR live_only_set)
+        AND NOT ($GAIN_ONLY)"
+  fi
 
   if [[ -z "$PK" ]]; then
     echo "WARNING: public.$TABLE has no primary key; comparing row counts only." >&2
@@ -403,7 +510,91 @@ if [[ -n "$USER_ROLES_FILTER" && "$(restored -At -c "SELECT to_regclass('n25_liv
       'participant_event_lose', '$PARTICIPANT_EVENT_LOSE'::json)")"
 fi
 
-restored -c 'DROP SCHEMA n25_live CASCADE' >/dev/null
+if [[ -n "$LIST" ]]; then
+  echo "==> Writing the list of what the restore removes (N95)..."
+  # access_lost holds exactly the users who lose something: access.lose,
+  # role_changes, event_lose and participant_event_lose. Not every user with a
+  # row in _lost: a row that differs only in a timestamp is overwritten, but
+  # its person loses nothing. ACCESS holds user ids and role names only.
+  restored -v access="$ACCESS" <<'SQL'
+CREATE TABLE n95_live._users AS
+WITH a AS (SELECT :'access'::jsonb AS j),
+arr AS (SELECT k, CASE WHEN jsonb_typeof(j -> k) = 'array' THEN j -> k ELSE '[]' END AS v
+        FROM a, unnest(ARRAY['lose', 'role_changes', 'event_lose', 'participant_event_lose']) k)
+SELECT DISTINCT CASE WHEN jsonb_typeof(e) = 'string' THEN e #>> '{}' ELSE e ->> 'user_id' END::uuid AS user_id
+FROM arr, jsonb_array_elements(v) e;
+CREATE TABLE n95_live._phones (user_id uuid, phone text);
+SQL
+
+  # Name and phone come from the user's live roster row in this tenant. A user
+  # with none (e.g. a tenant admin with only a user_roles row): phone from live
+  # auth.users, which the local stack lacks for users added since the backup.
+  # Only ids go into that query; the phones go file to table, never through a
+  # shell variable.
+  NO_ROSTER="$(restored -At -c "
+    SELECT coalesce(string_agg(user_id::text, ',' ORDER BY user_id), '') FROM n95_live._users u
+    WHERE NOT EXISTS (SELECT 1 FROM n95_live.officials o WHERE o.row ->> 'user_id' = u.user_id::text)
+      AND NOT EXISTS (SELECT 1 FROM n95_live.participants p WHERE p.row ->> 'user_id' = u.user_id::text)")"
+  if [[ -n "$NO_ROSTER" ]]; then
+    live -c "\\copy (SELECT id, phone FROM auth.users WHERE id = ANY ('{$NO_ROSTER}'::uuid[])) TO '$WORK/phones.csv' WITH CSV" >/dev/null
+    restored -c "\\copy n95_live._phones (user_id, phone) FROM '$WORK/phones.csv' WITH CSV"
+  fi
+
+  # psql -o, not \copy ... TO: \copy's text format escapes backslashes, and the
+  # file would no longer be valid JSON. One line of jsonb text.
+  restored -At -o "$LIST" -v tenant="$TENANT" -v source="${DIFF_SOURCE:-}" \
+    -v run_id="$DIFF_RUN_ID" -v attempt="$DIFF_RUN_ATTEMPT" <<'SQL'
+WITH owner AS (
+  -- The user each lost row belongs to, through the live roster for rows that
+  -- point at an official or a participant.
+  SELECT l.tbl, CASE
+    WHEN l.tbl IN ('user_roles', 'officials', 'participants') THEN l.live ->> 'user_id'
+    WHEN l.tbl IN ('official_events', 'official_unavailability', 'assignments') THEN
+      (SELECT o.row ->> 'user_id' FROM n95_live.officials o WHERE o.row ->> 'id' = l.live ->> 'official_id')
+    WHEN l.tbl = 'participant_stages' THEN
+      (SELECT p.row ->> 'user_id' FROM n95_live.participants p WHERE p.row ->> 'id' = l.live ->> 'participant_id')
+  END AS user_id
+  FROM n95_live._lost l
+)
+SELECT jsonb_build_object(
+  'tenant_id', :'tenant',
+  'source', :'source',
+  'preview_run_id', :'run_id',
+  'preview_run_attempt', :'attempt',
+  'restore_run_id', NULL,
+  'created_at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+  'tables', (
+    SELECT jsonb_object_agg(t, coalesce((
+      SELECT jsonb_agg(CASE WHEN l.kind = 'changed'
+                            THEN jsonb_build_object('kind', l.kind, 'live', l.live, 'backup', l.backup)
+                            ELSE jsonb_build_object('kind', l.kind, 'live', l.live) END
+                       ORDER BY l.kind, l.live::text)
+      FROM n95_live._lost l WHERE l.tbl = t), '[]'))
+    FROM unnest(ARRAY['user_roles', 'officials', 'official_events', 'official_unavailability',
+                      'participants', 'participant_stages', 'assignments']) t),
+  'access_lost', (
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'user_id', u.user_id,
+             'name', r.name,
+             'phone', coalesce(r.phone, ph.phone),
+             'tables', (SELECT coalesce(jsonb_agg(DISTINCT o.tbl ORDER BY o.tbl), '[]')
+                        FROM owner o WHERE o.user_id = u.user_id::text))
+           ORDER BY u.user_id), '[]')
+    FROM n95_live._users u
+    LEFT JOIN LATERAL (
+      SELECT s.name, s.phone FROM (
+        SELECT 1 AS pri, o.row ->> 'id' AS id, o.row ->> 'name' AS name, o.row ->> 'phone' AS phone
+        FROM n95_live.officials o WHERE o.row ->> 'user_id' = u.user_id::text
+        UNION ALL
+        SELECT 2, p.row ->> 'id', p.row ->> 'name', p.row ->> 'phone'
+        FROM n95_live.participants p WHERE p.row ->> 'user_id' = u.user_id::text) s
+      ORDER BY s.pri, s.id LIMIT 1) r ON true
+    LEFT JOIN n95_live._phones ph ON ph.user_id = u.user_id)
+);
+SQL
+fi
+
+restored -c 'DROP SCHEMA n25_live CASCADE' -c 'DROP SCHEMA IF EXISTS n95_live CASCADE' >/dev/null
 
 echo "==> Checking the files the restored rows refer to..."
 # table|column|bucket|how the column holds the file: a bucket path, or a
@@ -467,6 +658,14 @@ echo "==> Writing the report..."
   echo "\"slot\": \"${DIFF_SLOT:-}\","
   echo "\"source\": \"${DIFF_SOURCE:-}\","
   echo "\"source_etag\": \"${DIFF_SOURCE_ETAG:-}\","
+  # N95: which preview made the list (the restore finds it by these), or, with
+  # no list, that this report is the restore's own re-diff.
+  if [[ -n "$LIST" ]]; then
+    echo "\"preview_run_id\": \"$DIFF_RUN_ID\","
+    echo "\"preview_run_attempt\": \"$DIFF_RUN_ATTEMPT\","
+  else
+    echo "\"made_by_restore\": true,"
+  fi
   echo "\"archive_has_files\": $([[ -n "${DIFF_STORAGE_DIR:-}" && -d "${DIFF_STORAGE_DIR}" ]] && echo true || echo false),"
   echo "\"tables_new_in_live\": \"$NEW_IN_LIVE\","
   echo "\"new_in_live_fingerprints\": {$NEW_FINGERPRINTS},"

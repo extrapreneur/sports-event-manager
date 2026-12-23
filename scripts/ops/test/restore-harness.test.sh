@@ -274,6 +274,158 @@ check "no archive files: missing_from_archive is JSON null" \
   "r -> 'files' -> 0 -> 'missing_from_archive' = 'null'::jsonb"
 check "no archive files: the same logo is still referenced and missing live" \
   "r -> 'files' -> 0 ->> 'referenced' = '1' AND r -> 'files' -> 0 ->> 'missing_live' = '1'"
+check "no DIFF_RUN_ID: the report is marked made_by_restore, with no preview_run_id" \
+  "(r ->> 'made_by_restore')::boolean AND NOT r ? 'preview_run_id'"
+
+echo "==> The list of what the restore removes (N95)..."
+# More live changes, made after the checks above so their counts stay as they
+# are. Rows with a user_id get the user in both databases.
+NEW_OFF_USER="$(sql_live -c "SELECT md5('n95-new-official-user')::uuid")"
+SAME_ROLE_USER="$(sql_live -c "SELECT md5('n95-same-role-user')::uuid")"
+# A backslash, a single and a double quote: the list must stay valid JSON.
+ODD_NAME='N95 O'"'"'Brien \ "q"'
+for URL in "${BACKUP_DB_URL}" "${LIVE_DB_URL}"; do
+  psql "${URL}" -X -q -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO auth.users (id) VALUES ('${NEW_OFF_USER}'), ('${SAME_ROLE_USER}')" \
+    -c "INSERT INTO public.official_events (official_id, event_id, tenant_id, created_at)
+        VALUES (md5('harness-official')::uuid, md5('harness-a2')::uuid, '${TENANT_A}', '2000-01-01')" \
+    -c "INSERT INTO public.assignments (id, tenant_id, event_id, official_id, slot_index, status,
+                                        timeslot_start, timeslot_end, created_at)
+        VALUES (md5('n95-moved-shift')::uuid, '${TENANT_A}', '${EVENT_A1}', md5('harness-official')::uuid, 0,
+                'available', '2000-01-05 10:00', '2000-01-05 11:00', '2000-01-01')"
+done
+# Same user, same role, another user_roles.id: overwritten, but no loss.
+psql "${BACKUP_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO public.user_roles (id, user_id, tenant_id, role, created_at)
+  VALUES (md5('n95-role-backup')::uuid, '${SAME_ROLE_USER}', '${TENANT_A}', 'tenant_admin', '2000-01-01')"
+sql_live -c "INSERT INTO public.user_roles (id, user_id, tenant_id, role, created_at)
+  VALUES (md5('n95-role-live')::uuid, '${SAME_ROLE_USER}', '${TENANT_A}', 'tenant_admin', '2000-01-01')"
+# The tenant admin with only a user_roles row (case 4): its phone is in auth.users.
+sql_live -c "UPDATE auth.users SET phone = '46700000099' WHERE id = '${NEW_USER}'"
+# A new official (odd name) with an event, an absence and a user role.
+sql_live -v name="${ODD_NAME}" <<SQL
+INSERT INTO public.officials (id, tenant_id, user_id, name, phone, invite_status, created_at)
+VALUES (md5('n95-new-official')::uuid, '${TENANT_A}', '${NEW_OFF_USER}', :'name', '+46700000002', 'confirmed', '2000-01-01');
+INSERT INTO public.official_events (official_id, event_id, tenant_id, created_at)
+VALUES (md5('n95-new-official')::uuid, '${EVENT_A1}', '${TENANT_A}', '2000-01-01');
+INSERT INTO public.official_unavailability (id, tenant_id, official_id, starts_at, ends_at, created_by_role, created_at, updated_at)
+VALUES (md5('n95-absence')::uuid, '${TENANT_A}', md5('n95-new-official')::uuid,
+        '2000-01-05 08:00', '2000-01-05 12:00', 'official', '2000-01-01', '2000-01-01');
+INSERT INTO public.user_roles (user_id, tenant_id, role) VALUES ('${NEW_OFF_USER}', '${TENANT_A}', 'official');
+SQL
+sql_live -q \
+  -c "UPDATE public.officials SET invite_status = 'confirmed' WHERE id = md5('harness-official')::uuid" \
+  -c "UPDATE public.official_events SET seen_at = '2000-01-06' WHERE official_id = md5('harness-official')::uuid AND event_id = md5('harness-a2')::uuid" \
+  -c "UPDATE public.assignments SET official_id = md5('n95-new-official')::uuid WHERE id = md5('n95-moved-shift')::uuid" \
+  -c "INSERT INTO public.assignments (id, tenant_id, event_id, official_id, slot_index, status, timeslot_start, timeslot_end, created_at)
+      VALUES (md5('n95-new-shift')::uuid, '${TENANT_A}', '${EVENT_A1}', md5('harness-official')::uuid, 0,
+              'available', '2000-01-05 12:00', '2000-01-05 13:00', '2000-01-01')" \
+  -c "INSERT INTO public.participants (id, tenant_id, event_id, name, created_at)
+      VALUES (md5('n95-new-part')::uuid, '${TENANT_A}', '${EVENT_A1}', 'N95 new participant', '2000-01-01')" \
+  -c "INSERT INTO public.participant_stages (participant_id, stage_id, tenant_id, created_at)
+      VALUES (md5('n95-new-part')::uuid, md5('harness-stage-a')::uuid, '${TENANT_A}', '2000-01-01')" \
+  -c "ALTER TABLE public.participants ADD COLUMN harness_note text" \
+  -c "UPDATE public.participants SET harness_note = 'set in live' WHERE id = md5('harness-part-never')::uuid"
+
+mkdir -p "${OUT}/n95" "${OUT}/n95-rediff"
+DIFF_SOURCE=weekly-slot-0.tar.gz DIFF_RUN_ID=123 DIFF_RUN_ATTEMPT=2 DIFF_LIST_FILE="${OUT}/n95/list.json" \
+  "${REPO}/scripts/ops/diff-tenant.sh" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/n95" >/dev/null
+# The restore's re-diff: no DIFF_RUN_ID. DIFF_LIST_FILE alone must not make a list.
+DIFF_SOURCE=weekly-slot-0.tar.gz DIFF_LIST_FILE="${OUT}/n95-rediff/list.json" \
+  "${REPO}/scripts/ops/diff-tenant.sh" "${BACKUP_DB_URL}" "${LIVE_DB_URL}" "${TENANT_A}" "${OUT}/n95-rediff" >/dev/null
+
+# Checked in Postgres, like the report. The files go in on stdin as dollar-
+# quoted literals: as psql -v they pass Windows' command-line length limit.
+# Local test data only, never prod.
+lit() { printf '$n95$%s$n95$::jsonb' "$(cat "$1")"; }
+list() {
+  printf 'SELECT (%s) FROM (SELECT %s AS l, %s AS r, %s AS d) s' "$1" \
+    "$(lit "${OUT}/n95/list.json")" "$(lit "${OUT}/n95/report.json")" "$(lit "${OUT}/n95-rediff/report.json")" |
+    psql "${BACKUP_DB_URL}" -X -At -v ON_ERROR_STOP=1 | tr -d '\r'
+}
+lcheck() { # $1 = description, $2 = SQL expression over l (list), r (report), d (re-diff report)
+  if [[ "$(list "$2")" == "t" ]]; then pass "$1"; else fail "$1"; fi
+}
+# One entry of a list table, by the live row's key.
+entry() { echo "(SELECT e FROM jsonb_array_elements(l -> 'tables' -> '$1') e WHERE $2)"; }
+lost() { echo "(SELECT a FROM jsonb_array_elements(l -> 'access_lost') a WHERE a ->> 'user_id' = '$1')"; }
+
+if printf 'SELECT %s IS NOT NULL' "$(lit "${OUT}/n95/list.json")" |
+  psql "${BACKUP_DB_URL}" -X -At -v ON_ERROR_STOP=1 >/dev/null 2>&1; then
+  pass "list: the file parses as JSON"
+else
+  fail "list: the file parses as JSON"
+fi
+lcheck "list: header fields" \
+  "l ->> 'tenant_id' = '${TENANT_A}' AND l ->> 'source' = 'weekly-slot-0.tar.gz'
+   AND l ->> 'preview_run_id' = '123' AND l ->> 'preview_run_attempt' = '2'
+   AND l -> 'restore_run_id' = 'null'::jsonb AND l ? 'created_at'"
+lcheck "list: all 7 tables are present" \
+  "(SELECT count(*) FROM jsonb_object_keys(l -> 'tables')) = 7"
+lcheck "report: preview_run_id and attempt, no made_by_restore" \
+  "r ->> 'preview_run_id' = '123' AND r ->> 'preview_run_attempt' = '2' AND NOT r ? 'made_by_restore'"
+lcheck "the list does not change the report (same as the re-diff, but for the N95 fields)" \
+  "(r - 'generated_at' - 'preview_run_id' - 'preview_run_attempt') = (d - 'generated_at' - 'made_by_restore')"
+if [[ ! -e "${OUT}/n95-rediff/list.json" ]]; then
+  pass "re-diff: no DIFF_RUN_ID, no list"
+else
+  fail "re-diff: no DIFF_RUN_ID, no list"
+fi
+lcheck "re-diff: made_by_restore" "(d ->> 'made_by_restore')::boolean"
+
+lcheck "tenant admin with only user_roles: missing_in_backup" \
+  "$(entry user_roles "e -> 'live' ->> 'user_id' = '${NEW_USER}'") ->> 'kind' = 'missing_in_backup'"
+lcheck "tenant admin with only user_roles: in access_lost, phone from auth.users, no name" \
+  "$(lost "${NEW_USER}") ->> 'phone' = '46700000099' AND $(lost "${NEW_USER}") -> 'name' = 'null'::jsonb
+   AND $(lost "${NEW_USER}") -> 'tables' = '[\"user_roles\"]'::jsonb"
+lcheck "role change: user_roles changed, live official, backup tenant_admin" \
+  "$(entry user_roles "e -> 'live' ->> 'user_id' = '${CHANGE_USER}'") ->> 'kind' = 'changed'
+   AND $(entry user_roles "e -> 'live' ->> 'user_id' = '${CHANGE_USER}'") -> 'live' ->> 'role' = 'official'
+   AND $(entry user_roles "e -> 'live' ->> 'user_id' = '${CHANGE_USER}'") -> 'backup' ->> 'role' = 'tenant_admin'"
+lcheck "role change: in access_lost" "$(lost "${CHANGE_USER}") IS NOT NULL"
+lcheck "new official: officials, official_events and official_unavailability are missing_in_backup" \
+  "$(entry officials "e -> 'live' ->> 'id' = md5('n95-new-official')::uuid::text") ->> 'kind' = 'missing_in_backup'
+   AND $(entry official_events "e -> 'live' ->> 'official_id' = md5('n95-new-official')::uuid::text") ->> 'kind' = 'missing_in_backup'
+   AND $(entry official_unavailability "e -> 'live' ->> 'id' = md5('n95-absence')::uuid::text") ->> 'kind' = 'missing_in_backup'"
+lcheck "new official: whole row saved (sms_opt_out, invite_status)" \
+  "$(entry officials "e -> 'live' ->> 'id' = md5('n95-new-official')::uuid::text") -> 'live' ?& ARRAY['sms_opt_out', 'invite_status', 'created_at']"
+lcheck "odd name: backslash and quotes come back unchanged, in the row and in access_lost" \
+  "$(entry officials "e -> 'live' ->> 'id' = md5('n95-new-official')::uuid::text") -> 'live' ->> 'name' = \$n\$${ODD_NAME}\$n\$
+   AND $(lost "${NEW_OFF_USER}") ->> 'name' = \$n\$${ODD_NAME}\$n\$
+   AND $(lost "${NEW_OFF_USER}") ->> 'phone' = '+46700000002'"
+lcheck "new official: access_lost lists every table they lose a row in" \
+  "$(lost "${NEW_OFF_USER}") -> 'tables' = '[\"assignments\", \"official_events\", \"official_unavailability\", \"officials\", \"user_roles\"]'::jsonb"
+lcheck "official in both, invite_status differs: changed, with the backup row" \
+  "$(entry officials "e -> 'live' ->> 'id' = md5('harness-official')::uuid::text") ->> 'kind' = 'changed'
+   AND $(entry officials "e -> 'live' ->> 'id' = md5('harness-official')::uuid::text") -> 'backup' ->> 'invite_status' = 'invited'"
+lcheck "official_events differing only in seen_at: changed, but the official is not in access_lost" \
+  "$(entry official_events "e -> 'live' ->> 'official_id' = md5('harness-official')::uuid::text AND e -> 'live' ->> 'event_id' = md5('harness-a2')::uuid::text") ->> 'kind' = 'changed'
+   AND $(lost "${OFFICIAL_USER}") IS NULL"
+lcheck "new participant and its stage: missing_in_backup" \
+  "$(entry participants "e -> 'live' ->> 'id' = md5('n95-new-part')::uuid::text") ->> 'kind' = 'missing_in_backup'
+   AND $(entry participant_stages "e -> 'live' ->> 'participant_id' = md5('n95-new-part')::uuid::text") ->> 'kind' = 'missing_in_backup'"
+lcheck "participant linked in live only: changed, in access_lost" \
+  "$(entry participants "e -> 'live' ->> 'id' = md5('harness-part-lose')::uuid::text") ->> 'kind' = 'changed'
+   AND $(lost "${PART_LOSE_USER}") IS NOT NULL"
+lcheck "participant linked in the backup only: not in the list" \
+  "$(entry participants "e -> 'live' ->> 'id' = md5('harness-part-regain')::uuid::text") IS NULL"
+lcheck "new shift for an official who stays: missing_in_backup" \
+  "$(entry assignments "e -> 'live' ->> 'id' = md5('n95-new-shift')::uuid::text") ->> 'kind' = 'missing_in_backup'"
+lcheck "shift moved to another official: changed, with the backup's official" \
+  "$(entry assignments "e -> 'live' ->> 'id' = md5('n95-moved-shift')::uuid::text") ->> 'kind' = 'changed'
+   AND $(entry assignments "e -> 'live' ->> 'id' = md5('n95-moved-shift')::uuid::text") -> 'backup' ->> 'official_id' = md5('harness-official')::uuid::text"
+lcheck "column only in live, set on an otherwise equal row: changed, and the live row has it" \
+  "$(entry participants "e -> 'live' ->> 'id' = md5('harness-part-never')::uuid::text") ->> 'kind' = 'changed'
+   AND $(entry participants "e -> 'live' ->> 'id' = md5('harness-part-never')::uuid::text") -> 'live' ->> 'harness_note' = 'set in live'"
+lcheck "same user, same role, other user_roles.id: in tables, not in access_lost" \
+  "$(entry user_roles "e -> 'live' ->> 'user_id' = '${SAME_ROLE_USER}'") ->> 'kind' = 'changed'
+   AND $(lost "${SAME_ROLE_USER}") IS NULL"
+lcheck "access_lost is exactly lose + role_changes + event_lose + participant_event_lose" \
+  "(SELECT coalesce(jsonb_agg(a ->> 'user_id' ORDER BY a ->> 'user_id'), '[]') FROM jsonb_array_elements(l -> 'access_lost') a)
+   = (SELECT coalesce(jsonb_agg(u ORDER BY u), '[]') FROM (
+        SELECT jsonb_array_elements_text(r -> 'access' -> 'lose') AS u
+        UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(r -> 'access' -> 'role_changes') x
+        UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(r -> 'access' -> 'event_lose') x
+        UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(r -> 'access' -> 'participant_event_lose') x) s)"
 
 if [[ ${FAILED} -ne 0 ]]; then
   echo "RESULT: FAIL"

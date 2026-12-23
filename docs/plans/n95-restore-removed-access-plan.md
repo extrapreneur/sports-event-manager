@@ -273,7 +273,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 
 ## Steps
 
-- [ ] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, style of
+- [x] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, style of
      `tenant-orphans.sql`): when `DIFF_RUN_ID` is set, copy the full live rows of
      the 7 tables into `n95_live` as `jsonb` (not into `n25_live`), find the lost
      rows per table from the typed compare (see "Where the rows are read from",
@@ -286,8 +286,9 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      attempt. Create the container `restore-removed-access` if missing, like
      `restore-previews` (`restore-tenant-diff.yml:207-210`). Upload the list to
      `pending/…` **before** the preview upload, fail the step if it fails, and
-     delete the local file after the upload. Add `preview_run_id` and
-     `preview_run_attempt` to the preview report.
+     delete the local file after the upload. Pass `DIFF_RUN_ATTEMPT` and
+     `DIFF_LIST_FILE` too: `diff-tenant.sh` itself writes `preview_run_id` and
+     `preview_run_attempt` into the report (done in step 1).
 - [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
      jq gate requires `preview_run_id` and `preview_run_attempt` (digits only).
      "Check the stored preview" refuses when the pending list is missing or more
@@ -440,8 +441,10 @@ saved ("What goes in the list"). That is covered by the harness cases in step 6.
 - A preview with no restore leaves a pending list with names and phones for 28
   days, in a private container with no SAS. Accepted.
 - The GDPR anonymisation job does not know about these files. A person
-  anonymised in the 28 days stays readable here until the file expires. Check
-  with the SEC-09 retention rules before the first real restore.
+  anonymised in the 28 days stays readable here until the file expires.
+  Accepted (Eddo, 2026-12-23): at most 28 days, inside GDPR's one-month erasure
+  window, and the backups already hold the same data. N99 skips anonymised
+  people, so the file cannot bring them back.
 - A row added and then removed again between the preview and the restore ends up
   in the list, though the restore does not remove it. Very unlikely. Accepted:
   N99 skips rows that already exist anyway.
