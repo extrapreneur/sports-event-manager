@@ -28,6 +28,11 @@
 #   from the workflow (N68d), which sets them; this is a guard against
 #   mistakes, not a lock.
 #
+# The preview's preview_run_id (N95, set by diff-tenant.sh in the preview
+# workflow) goes into the audit row too. It names the removed-access list of
+# this restore. Digits only when present; REQUIRED on a prod target without
+# --dry-run, like the two above.
+#
 # Exit codes: 0 committed (or a dry run that passed), 1 refused (nothing
 # written), 2 usage, 3 unexpected error (nothing written), 4 commit state
 # unknown (the connection was lost or psql was killed; it may have committed:
@@ -228,6 +233,16 @@ if [[ -n "${RESTORE_SOURCE:-}" ]]; then
   PREVIEW_SOURCE="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'source', '')")"
   [[ "$PREVIEW_SOURCE" == "$RESTORE_SOURCE" ]] ||
     refuse "RESTORE_SOURCE does not match the preview's source. Run a new preview."
+fi
+
+# N95: the preview's run id, for the audit row. It names the removed-access
+# list. The restore's own re-diff stores a preview without it, on purpose.
+PREVIEW_RUN_ID="$(preview_sql "SELECT coalesce((:'report')::jsonb ->> 'preview_run_id', '')")"
+if [[ -n "$PREVIEW_RUN_ID" && ! "$PREVIEW_RUN_ID" =~ ^[0-9]+$ ]]; then
+  refuse "the preview's preview_run_id is not digits. Run a new preview."
+fi
+if [[ "$TARGET_IS_PROD" == "true" && "$DRY_RUN" != "true" && -z "$PREVIEW_RUN_ID" ]]; then
+  refuse "a restore on prod needs a preview with preview_run_id. Run a new preview."
 fi
 
 # Columns the COPY cannot fill: in live only, NOT NULL, no default.
@@ -469,12 +484,14 @@ is_tenant_id_table() { [[ "$(live_filter "$1")" == "tenant_id = '"* ]]; }
   #    never deletes it, so this row survives. Who ran the restore is found
   #    through the run id. Values go in as -v variables; empty means null.
   PSQL_VARS+=(-v "audit_tenant=$TENANT" -v "audit_source=${RESTORE_SOURCE:-}"
-    -v "audit_preview_at=$PREVIEW_AT" -v "audit_run_id=${RESTORE_RUN_ID:-}")
+    -v "audit_preview_at=$PREVIEW_AT" -v "audit_run_id=${RESTORE_RUN_ID:-}"
+    -v "audit_preview_run_id=$PREVIEW_RUN_ID")
   echo "INSERT INTO public.audit_events (actor_user_id, actor_role, action, tenant_id, target_type, target_id, detail)
         VALUES (NULL, 'system_admin', 'tenant_restored', :'audit_tenant'::uuid, 'tenant', :'audit_tenant'::uuid,
                 jsonb_build_object('source', nullif(:'audit_source', ''),
                                    'preview_generated_at', nullif(:'audit_preview_at', ''),
-                                   'run_id', nullif(:'audit_run_id', '')));"
+                                   'run_id', nullif(:'audit_run_id', ''),
+                                   'preview_run_id', nullif(:'audit_preview_run_id', '')));"
   echo '\echo ==> Audit row written.'
 
   # 10. COMMIT, or ROLLBACK for --dry-run (every step above ran, locks included).

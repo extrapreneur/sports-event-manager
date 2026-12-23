@@ -289,7 +289,7 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
      delete the local file after the upload. Pass `DIFF_RUN_ATTEMPT` and
      `DIFF_LIST_FILE` too: `diff-tenant.sh` itself writes `preview_run_id` and
      `preview_run_attempt` into the report (done in step 1).
-- [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
+- [x] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
      jq gate requires `preview_run_id` and `preview_run_attempt` (digits only).
      "Check the stored preview" refuses when the pending list is missing or more
      than 27 days old, and outputs `preview_run_id` and the attempt. New copy step right after "Save the undo point", with

@@ -9,7 +9,9 @@ name: 'Tenant restore (writes to prod)'
 # slot and tenant. The run refuses when the preview is for another slot, or
 # when the slot's archive changed since the preview (its ETag).
 #
-#   1. Checks the stored preview and the typed tenant name (prod, read-only).
+#   1. Checks the stored preview and the typed tenant name (prod, read-only),
+#      and that the preview's removed-access list (N95) exists and is less
+#      than 27 days old.
 #   2. Downloads the slot, only if its ETag is still the preview's, and
 #      restores it into a throwaway local Supabase stack on this runner.
 #   3. Dumps all of prod as pre-restore-pending.tar.gz: the undo point.
@@ -17,6 +19,9 @@ name: 'Tenant restore (writes to prod)'
 #      live changed since the preview.
 #   5. Only if the write committed: copies the pending file over
 #      pre-restore.tar.gz (the restore slot, N68 decision 13) and deletes it.
+#      Then copies the preview's removed-access list from pending/ to
+#      restored/<tenant-id>-<run-id>.json in the private
+#      restore-removed-access container (N95).
 #   6. Only if the write committed, and not for an undo: uploads the Storage
 #      files the restored rows point at and that are missing live
 #      (scripts/ops/restore-tenant-files.sh, N68e). Never overwrites, never
@@ -25,7 +30,7 @@ name: 'Tenant restore (writes to prod)'
 #      restore table still differs from the backup.
 #
 # dry_run (the default): steps 1, 2 and 4, with the transaction rolled back.
-# No snapshot, no promote, no file upload, no new preview.
+# No snapshot, no promote, no list copy, no file upload, no new preview.
 #
 # Runs in the `tenant-restore` environment: a reviewer approves before the
 # job starts (same reviewers as `production`), and the write credential,
@@ -200,8 +205,36 @@ jobs:
               | has("event_regain") and has("event_lose")
                 and has("participant_event_regain") and has("participant_event_lose")))
             and has("claim_conflicts_returning") and has("blocking") and has("files")
+            and ((.preview_run_id // "") | tostring | test("^[0-9]+$"))
+            and ((.preview_run_attempt // "") | tostring | test("^[0-9]+$"))
           ' "$RUNNER_TEMP/preview.json" >/dev/null; then
             echo "::error::The stored preview is from an older version. Run a new preview."
+            exit 1
+          fi
+          # Digits only (checked above): both go into blob names below.
+          P_RUN_ID=$(jq -r '.preview_run_id | tostring' "$RUNNER_TEMP/preview.json")
+          P_ATTEMPT=$(jq -r '.preview_run_attempt | tostring' "$RUNNER_TEMP/preview.json")
+
+          # N95: the preview's list of what this restore removes. It must exist
+          # now, before the snapshot: a preview has no age limit, and the
+          # 28-day lifecycle rule may have deleted the list. And it must be
+          # younger than 27 days, or the rule could delete it during this run,
+          # after the write commits and before the copy to restored/.
+          LIST_BLOB="pending/${TENANT_ID}-${P_RUN_ID}-${P_ATTEMPT}.json"
+          if ! blob_exists restore-removed-access "$LIST_BLOB"; then
+            echo "::error::The preview's removed-access list is missing (it expires after 28 days). Run a new preview."
+            exit 1
+          fi
+          read -r LIST_MODIFIED LIST_ETAG <<<"$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+            --container-name restore-removed-access --name "$LIST_BLOB" \
+            --query "[properties.lastModified, properties.etag]" --output tsv | tr -d '"' | paste -sd' ' -)"
+          LIST_EPOCH=$(date -u -d "$LIST_MODIFIED" +%s 2>/dev/null || echo "")
+          if [ -z "$LIST_EPOCH" ] || [ -z "$LIST_ETAG" ]; then
+            echo "::error::Could not read the removed-access list's age or ETag. Nothing was written."
+            exit 1
+          fi
+          if [ "$LIST_EPOCH" -lt "$(( $(date -u +%s) - 27 * 86400 ))" ]; then
+            echo "::error::The preview's removed-access list is more than 27 days old and could expire during this run. Run a new preview."
             exit 1
           fi
 
@@ -210,6 +243,9 @@ jobs:
             echo "etag=${ETAG}"
             echo "label=${LABEL}"
             echo "week=${WEEK}"
+            echo "preview_run_id=${P_RUN_ID}"
+            echo "preview_run_attempt=${P_ATTEMPT}"
+            echo "list_etag=${LIST_ETAG}"
           } >> "$GITHUB_OUTPUT"
           echo "Preview matches slot ${LABEL}."
 
@@ -431,6 +467,51 @@ jobs:
             --only-show-errors >/dev/null
           echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "Undo point saved as pre-restore.tar.gz."
+
+      - name: Save the removed-access list
+        id: removed
+        # N95. Right after the commit, like the undo point. !inputs.dry_run: a
+        # dry run's write step also gives code 0. !cancelled() and not
+        # success(): a failed undo-point copy must not skip this one. Not the
+        # files step's condition: an undo must save a list too.
+        if: ${{ !inputs.dry_run && steps.write.outputs.code == '0' && !cancelled() }}
+        env:
+          BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          RUN_ID: ${{ github.run_id }}
+          PREVIEW_RUN_ID: ${{ steps.preview.outputs.preview_run_id }}
+          PREVIEW_RUN_ATTEMPT: ${{ steps.preview.outputs.preview_run_attempt }}
+          LIST_ETAG: ${{ steps.preview.outputs.list_etag }}
+        run: |
+          # A new blob, so its 28 days (lifecycle rule) start at the restore.
+          # The pending list stays until its own 28 days run out. Names are
+          # built from the preview step's outputs (digits, checked there).
+          # --source-if-match: copy the list this run checked, nothing else.
+          SRC="pending/${TENANT_ID}-${PREVIEW_RUN_ID}-${PREVIEW_RUN_ATTEMPT}.json"
+          DST="restored/${TENANT_ID}-${RUN_ID}.json"
+          FAIL_MSG="The restore committed. Copy restore-removed-access/pending/<tenant-id>-${PREVIEW_RUN_ID}-${PREVIEW_RUN_ATTEMPT}.json to restored/<tenant-id>-${RUN_ID}.json by hand, before the pending list's 28 days run out (docs/ops/backup-and-restore.md §6)."
+          if ! az storage blob copy start --connection-string "$BLOB_CONN_STR" \
+            --source-container restore-removed-access --source-blob "$SRC" \
+            --source-if-match "\"${LIST_ETAG}\"" \
+            --destination-container restore-removed-access --destination-blob "$DST" \
+            --only-show-errors >/dev/null; then
+            echo "::error::Could not start copying the removed-access list. ${FAIL_MSG}"
+            exit 1
+          fi
+          # Asynchronous, as for the undo point: wait for it.
+          STATUS=""
+          for _ in $(seq 1 60); do
+            STATUS=$(az storage blob show --connection-string "$BLOB_CONN_STR" \
+              --container-name restore-removed-access --name "$DST" \
+              --query properties.copy.status --output tsv)
+            [ "$STATUS" = "pending" ] || break
+            sleep 5
+          done
+          if [ "$STATUS" != "success" ]; then
+            echo "::error::Copying the removed-access list did not succeed (${STATUS:-no status}). ${FAIL_MSG}"
+            exit 1
+          fi
+          echo "Removed-access list saved under restored/."
 
       - name: Restore the tenant's files
         id: files
