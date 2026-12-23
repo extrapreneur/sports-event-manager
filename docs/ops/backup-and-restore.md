@@ -738,6 +738,9 @@ Steps 6-9 are skipped on a dry run.
   N95 so it names no removed-access list, so it lacks what the restore
   needs): "The stored preview is from an older version. Run a new preview."
   → run a new preview;
+- a restore was already made from the stored preview (the restore stores its
+  own report as the new preview): "A restore was made from this preview. Run
+  a new preview to restore again." → run a new preview;
 - the preview's removed-access list is missing (it expires after 28 days):
   "The preview's removed-access list is missing (it expires after 28 days).
   Run a new preview." Or it is more than 27 days old: "The preview's

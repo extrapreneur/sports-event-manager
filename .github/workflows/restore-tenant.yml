@@ -196,6 +196,14 @@ jobs:
             --container-name restore-previews --name "$PREVIEW_BLOB" \
             --file "$RUNNER_TEMP/preview.json" --no-progress --only-show-errors >/dev/null
 
+          # A restore stores its own re-diff as the new preview: it has no
+          # run ids, so the gate below would call it older. Same blocker as
+          # after-restore in src/lib/backup/restore-section.ts.
+          if jq -e '.made_by_restore == true' "$RUNNER_TEMP/preview.json" >/dev/null; then
+            echo "::error::A restore was made from this preview. Run a new preview to restore again."
+            exit 1
+          fi
+
           # An older report lacks what the restore needs. Same rule as
           # needsNewPreview in src/lib/backup/restore-previews.ts.
           if ! jq -e '
@@ -667,6 +675,7 @@ jobs:
           WRITE_CODE: ${{ steps.write.outputs.code }}
           PROMOTE_OUTCOME: ${{ steps.promote.outcome }}
           PROMOTED: ${{ steps.promote.outputs.promoted }}
+          REMOVED_OUTCOME: ${{ steps.removed.outcome }}
           FILES_OUTCOME: ${{ steps.files.outcome }}
           REDIFF_OUTCOME: ${{ steps.rediff.outcome }}
           STILL: ${{ steps.rediff.outputs.still }}
@@ -707,6 +716,7 @@ jobs:
             echo "snapshot: ${SNAPSHOT_OUTCOME:-not run}"
             echo "write: ${WRITE_OUTCOME:-not run} (exit ${WRITE_CODE:-none})"
             echo "promote: ${PROMOTE_OUTCOME:-not run}"
+            echo "removed-access list: ${REMOVED_OUTCOME:-not run}"
             echo "files: ${FILES_OUTCOME:-not run}"
             echo "diff after: ${REDIFF_OUTCOME:-not run} (tables still differing: ${STILL:-n/a})"
             echo
