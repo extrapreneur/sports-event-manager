@@ -4,178 +4,243 @@ Board card N95. Follow-up to N68 (decision 14, section 6 (b) of
 `n68-tenant-restore-write-plan.md`). The file this card saves is read by N99,
 which shows it on the Backups page and lets the admin choose who gets put back.
 
+Revised 2026-12-23 after a cold evaluation of the first version.
+
 ## The flow
 
 1. I'm a system admin. I run a preview (`restore-tenant-diff.yml`).
-2. The preview stores `preview-<tenant-id>.json` (ids only, as today) **and** the
-   new full list, `removed-access-<tenant-id>-<preview-run-id>.json`, both in the
-   private `restore-previews` container.
-3. I run the restore (`restore-tenant.yml`). It only writes if live is unchanged
-   since the preview, so the list matches exactly what the restore removes.
-4. After the restore, `preview-<tenant-id>.json` is overwritten (as today). The
-   full list is not touched.
-5. N99 (later card) reads the full list and lets me choose who gets put back.
+2. The preview stores the full list first, as
+   `pending/<tenant-id>-<preview-run-id>-<attempt>.json` in the new private
+   container `restore-removed-access`. Only then does it store
+   `preview-<tenant-id>.json` (ids only, as today) in `restore-previews`, now
+   carrying `preview_run_id` and `preview_run_attempt`. If the list upload fails,
+   the preview fails and stores nothing.
+3. I run the restore (`restore-tenant.yml`). It refuses a preview without
+   `preview_run_id`. It only writes if live is unchanged since the preview, so the
+   list matches exactly what the restore removes.
+4. After the write commits, the restore copies the pending list to
+   `restored/<tenant-id>-<restore-run-id>.json`. That is a new blob, so its 28
+   days start at the restore.
+5. N99 (later card) reads the `restored/` file and lets me choose who gets put
+   back.
 
 ## Why the preview is the right place
 
-- Every restore needs a preview. The restore refuses without one, and refuses if
-  any restore table changed since it: the preview stores a fingerprint per restore
-  table (`live_fingerprint`, plus `new_in_live_fingerprints` for rows only in
-  live), and the write recomputes them inside its transaction
-  (`scripts/ops/restore-tenant.sh:255-261`, `:403-409`,
-  `scripts/ops/tenant-fingerprint.sql`).
-- So a list built during the preview is exactly what that restore removes, or the
-  restore does not run.
-- The preview already has live and backup side by side: that is how it finds who
-  loses access (`scripts/ops/diff-tenant.sh`).
+- Every restore needs a preview (`restore-tenant.yml:163-167`). The restore
+  refuses if any restore table changed since it: the preview stores a whole-row
+  fingerprint per restore table, and the write recomputes them under a lock inside
+  its transaction (`scripts/ops/restore-tenant.sh:255-261`, `:274-284`,
+  `:403-420`, `scripts/ops/tenant-fingerprint.sql`).
+- All seven tables the lists use are `restore` class with `tenant_id`, so all are
+  fingerprinted (`supabase/tenant-restore-tables.txt`).
+- The fingerprint is taken before the list is read. If live changes in between,
+  the fingerprint no longer matches live and the restore refuses. So: the list is
+  exactly what the restore removes, or the restore does not run.
 - At preview time nobody has been removed yet, so names and phones can be read
   from live.
-- The restore workflow is not changed: no split of `restore-tenant.sh`, no upload
-  inside it.
 
 ## Decisions (Eddo, 2026-12-23)
 
 1. **A separate file, not more fields in the preview report.** The restore
    overwrites `preview-<tenant-id>.json` after the write
-   (`restore-tenant.yml:520-550`), and the preview report stays ids-only (N68
+   (`restore-tenant.yml:540-550`), and the preview report stays ids-only (N68
    decision 14).
-2. **One file per preview run.** Several previews give several files. Each expires
-   on its own after 28 days.
-3. **A preview with no restore leaves a file.** Accepted: it expires after 28
-   days. N99 must skip any person or row that already exists (see "What N99 must
-   do").
-4. **`roles` is a list.** `officials` has no role column. Roles live in
-   `user_roles`, and one user can hold more than one role in a tenant.
-5. **Task assignees are out of scope.** `task_assignees.official_id` rows are
-   also lost when an official goes, but they are not in the three lists. N99
-   cannot put them back. Carried as a known gap into N99.
+2. **A new private container, `restore-removed-access`.** `restore-previews` was
+   kept free of personal data on purpose: the app's read SAS lists and reads that
+   whole container (`restore-tenant-diff.yml:241-244`,
+   `docs/ops/backup-and-restore.md:464-476`). The new container gets no SAS in
+   N95. N99 adds its own key, used only by its server code.
+3. **The 28 days count from the restore**, through the copy to `restored/` (step 4
+   of the flow). A pending list from a preview that was never restored expires 28
+   days after the preview.
+4. **Whole rows, not picked fields.** N99 must be able to re-create each row with
+   its original ids and every column (`sms_opt_out`, `invite_status`, `seen_at`,
+   `status`, …). Example: dropping `sms_opt_out` would bring back an opted-out
+   person as opted in.
+5. **Absences are in the lists** (`official_unavailability`).
+6. **Task assignees are out of scope.** `task_assignees` rows are also lost, but
+   are not saved. N99 cannot put them back. Carried as a known gap into N99.
+   `participant_claim_conflicts` is not saved either (temporary claim state).
+
+## What goes in the list
+
+One rule for every table: **every live row the restore deletes or overwrites.**
+That is, a live row whose key is not in the backup, or whose row differs from the
+backup's.
+
+| Table                     | Key compared             | Why                                     |
+| ------------------------- | ------------------------ | --------------------------------------- |
+| `user_roles`              | `(user_id, tenant_id)`   | Unique per user and tenant. Ids differ. |
+| `officials`               | `id`                     | Covers a changed `user_id` or invite.   |
+| `official_events`         | primary key              | Events lost, also for people who stay.  |
+| `official_unavailability` | primary key              | Absences (decision 5).                  |
+| `participants`            | `id`                     | Covers a lost card or a broken link.    |
+| `participant_stages`      | primary key              | Stages lost, also for people who stay.  |
+| `assignments`             | `id`, then the whole row | Shifts lost or moved to someone else.   |
+
+- Each entry is `{ "kind": "missing_in_backup" | "changed", "live": <whole live row> }`.
+  For `changed`, also the backup's row, so N99 can see what changes.
+- `user_roles`: one row per user and tenant (`0001_initial_schema.sql:35`). A
+  role change on restore (admin in live, official in the backup) is `changed`.
+- Participant link-only loss is `changed` with live `user_id` not null and
+  backup `user_id` null or another user. Live `user_id` null against a backup user
+  is a gain, not a loss: leave it out.
+- Officials with `invite_status` `pending` or `removed` are included too. The list
+  is about rows, and N99 decides what to offer.
+- On top, an `access_lost` summary keyed by `user_id` (name, phone, which tables).
+  It must contain every user in the preview's `access.lose`, `event_lose` and
+  `participant_event_lose`.
+
+## Where the rows are read from
+
+- `diff-tenant.sh` already copies live into the scratch schema `n25_live` next to
+  the backup (`public.*`) in the local stack DB, in the "Diff the tenant against
+  live prod" step (`diff-tenant.sh:164-231`, `restore-tenant-diff.yml:165-188`).
+- But `n25_live` only holds the columns both sides share (`diff-tenant.sh:190`),
+  and only tables the backup has (`:173`). A table or column that exists only in
+  live would be missing, yet the restore empties or overwrites it
+  (`restore-tenant.sh:337-342`).
+- So: use `n25_live` against `public.*` to find **which** keys are lost, then read
+  the **whole rows** for those keys from live prod (read-only). If a people table
+  exists only in live, read all its tenant rows from live.
+- The new SQL must run before `n25_live` is dropped (`diff-tenant.sh:406`).
+- The restore re-runs `diff-tenant.sh` after the write (`restore-tenant.yml:502`).
+  Gate the new list on an explicit `DIFF_RUN_ID`, set only in
+  `restore-tenant-diff.yml`. The re-diff then builds no list and stores a preview
+  with no `preview_run_id`, so a second restore needs a new preview.
 
 ## File shape
-
-Ids over display text, so N99 can re-create rows with their original ids. Names
-and phones are stored, never looked up live afterwards.
 
 ```json
 {
   "tenant_id": "…",
   "source": "<backup slot blob>",
   "preview_run_id": "…",
+  "preview_run_attempt": "…",
+  "restore_run_id": null,
   "created_at": "…",
-  "officials": [
-    {
-      "user_id": "…",
-      "official_id": "…",
-      "name": "…",
-      "phone": "…",
-      "roles": ["…"],
-      "privacy_accepted_at": "…",
-      "events": ["<event_id>"]
-    }
-  ],
-  "participants": [
-    {
-      "participant_id": "…",
-      "user_id": "…",
-      "card_removed": true,
-      "card": { "…": "every participants column" },
-      "stages": ["<stage_id>"]
-    }
-  ],
-  "shifts": [
-    {
-      "assignment_id": "…",
-      "official_id": "…",
-      "event_id": "…",
-      "workstation_id": "…",
-      "timeslot_start": "…",
-      "timeslot_end": "…",
-      "slot_index": 0
-    }
-  ]
+  "tables": {
+    "user_roles": [{ "kind": "changed", "live": {}, "backup": {} }],
+    "officials": [{ "kind": "missing_in_backup", "live": {} }],
+    "official_events": [],
+    "official_unavailability": [],
+    "participants": [],
+    "participant_stages": [],
+    "assignments": []
+  },
+  "access_lost": [{ "user_id": "…", "name": "…", "phone": "…", "tables": ["officials"] }]
 }
 ```
 
-- `card_removed: true` means the participant row is not in the backup.
-- `card_removed: false` means the row is in the backup too, but the backup's
-  `user_id` differs (null or another user), so only the link to the login breaks.
-- Shifts are keyed by `assignments.id`: live ids minus backup ids. That is
-  exactly the set of rows the restore drops.
+The restore's copy may leave `restore_run_id` null. The `restored/` blob name
+carries it.
 
-## Which file belongs to the restore that ran
+## Linking the restore to its list
 
-The restore always uses the latest `preview-<tenant-id>.json`
-(`restore-tenant.yml:163`). N99 needs to find the full list from that same
-preview. **To check when implementing:**
-
-- Add `preview_run_id` to the preview report too, and have the restore record it
-  (for example in its `tenant_restored` audit row's `detail`, next to `run_id`).
-  Then N99 opens `removed-access-<tenant-id>-<preview_run_id>.json`.
-- Before adding a field to the preview report, check every reader of it (the
-  restore's `preview_sql` reads, the app's parser for the Backups page) accepts an
-  extra field.
+- Preview report: add `preview_run_id` and `preview_run_attempt` (a "Re-run" keeps
+  the same `run_id`, so the attempt keeps names unique). Adding fields is safe for
+  every reader: the zod schema strips unknown keys (`restore-previews.ts:100-136`),
+  `preview_sql` reads named keys (`restore-tenant.sh:215-251`), and the jq gate
+  uses `has(...)`.
+- Require it: add `has("preview_run_id")` to the jq gate
+  (`restore-tenant.yml:196-206`) and to `needsNewPreview`
+  (`src/lib/backup/restore-previews.ts:149`). Old previews then ask for a new
+  preview, the same way the other `has(...)` checks do.
+- `restore-tenant.sh`/the workflow refuses a `preview_run_id` that is not digits.
+- After the write commits (`steps.write.outputs.code == '0'`), copy
+  `pending/<tenant>-<preview_run_id>-<attempt>.json` to
+  `restored/<tenant>-<restore-run-id>.json`. Record `preview_run_id` in the
+  `tenant_restored` audit row's `detail`. If the copy fails, the final check says
+  so loudly. The pending file still exists until its own 28 days run out.
 
 ## Log safety (the repo is public)
 
 `restore-tenant-diff.yml` already keeps results out of GitHub: no artifact, no
-summary beyond "done", the tenant id masked. The new list follows the same rules:
+summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
+`/dev/null` (`:185`). On top:
 
-- The JSON only goes to a file (psql `\o`, or the existing way `diff-tenant.sh`
-  writes `report.json`). No bare `SELECT` that prints rows, no bash variable
-  holding it that is later echoed, no `set -x` around it.
-- Log lines are counts only: `officials: N, participants: N, shifts: N`.
-- The upload uses `az storage blob upload … --only-show-errors`, next to the
-  existing `preview-<tenant-id>.json` upload (`restore-tenant-diff.yml:211-219`).
-- The failure step must never cat or upload the JSON itself, only the step's own
-  stdout/stderr files.
+- Write the list with psql `\o` or `\copy (SELECT …) TO`. **Never** pass the list
+  or report into a query as a variable (`-v x="$(cat file)"`, the `report.md`
+  pattern at `diff-tenant.sh:487`): if that query fails, psql's error quotes the
+  whole value, names and phones included, into stderr and from there into
+  `restore-errors`.
+- No `set -x`, no bash variable holding rows.
+- Uploads and the copy use `--only-show-errors`.
+- The failure step never cats or uploads the list itself.
 
 ## Steps
 
-- [ ] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, in the style
-     of `tenant-orphans.sql`): build the three lists while live and backup are
-     side by side, and write the JSON to a file next to `report.json`.
-- [ ] 2. `.github/workflows/restore-tenant-diff.yml`: upload it to
-     `restore-previews/removed-access-<tenant-id>-<run-id>.json`, right after the
-     preview upload. The existing connection string can already write there.
-- [ ] 3. Preview id link: add `preview_run_id` to the preview report and record it
-     in the restore (see "Which file belongs to the restore that ran").
-- [ ] 4. `docs/ops/backup-and-restore.md`: describe the file (name, shape,
-     retention) next to the `preview-<tenant-id>.json` section, and add the 4th
-     lifecycle rule to the checklist.
-- [ ] 5. Harness tests (`scripts/ops/test/`): add rows that exist only in live,
-     after the backup is taken:
-  - a new official with `user_roles` and `official_events` → in `officials`
-  - a new participant with `participant_stages` → `card_removed: true`
-  - a participant in both, with a different `user_id` in the backup →
-    `card_removed: false`
-  - a new `assignments` row for an official who stays → in `shifts`
+- [ ] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, style of
+     `tenant-orphans.sql`): when `DIFF_RUN_ID` is set, find the lost keys per
+     table (see "What goes in the list"), read the whole rows from live, build
+     `access_lost`, and write the JSON to a file. Before `n25_live` is dropped.
+- [ ] 2. `.github/workflows/restore-tenant-diff.yml`: set `DIFF_RUN_ID` and the
+     attempt. Upload the list to `restore-removed-access/pending/…` **before** the
+     preview upload, and fail the step if it fails. Add `preview_run_id` and
+     `preview_run_attempt` to the preview report.
+- [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
+     jq gate requires `preview_run_id` (digits only). After a committed write, copy
+     the pending list to `restored/…`. Record `preview_run_id` in the audit
+     `detail`.
+- [ ] 4. `src/lib/backup/restore-previews.ts`: `needsNewPreview` requires
+     `preview_run_id`. Update its test.
+- [ ] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
+     shape, retention), the privacy rule (personal data, no SAS until N99), and
+     the 4th lifecycle rule in the checklist.
+- [ ] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
+     test scripts, not the fixture (the fixture is applied to both DBs). Rows with
+     a `user_id` need `auth.users` in both DBs. Cases:
+  - a tenant admin who only has a `user_roles` row in live
+  - a role change (admin in live, official in the backup) → `changed`
+  - a new official with `official_events` and `official_unavailability`
+  - an official in both whose `user_id` or `invite_status` differs → `changed`
+  - a new participant with `participant_stages` → `missing_in_backup`
+  - a participant linked in live, unlinked in the backup → `changed`
+  - a participant unlinked in live, linked in the backup → **not** in the list
+  - a new shift and a shift moved to another official, for an official who stays
+  - every user in `access.lose`, `event_lose` and `participant_event_lose` is in
+    `access_lost`
+  - the restore's re-diff (no `DIFF_RUN_ID`) builds no list
+  - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
+    includes `preview_run_id`
 
-  Assert that the preview writes exactly these entries. Also check that a
-  following restore succeeds and does not touch the file.
+  The pending → restored copy is a workflow step against Azure. The harness
+  cannot run it, so test it on the first real restore.
 
-- [ ] 6. Run the restore harness locally. One harness session at a time (fixed DB
-     names).
+- [ ] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
+     one after the other: both use fixed DB names. Run the app tests for
+     `restore-previews.ts`.
 
 ## Manual steps (Eddo)
 
-- Azure lifecycle rule `expire-removed-access-28-days` on the snapshot storage
-  account: prefix `restore-previews/removed-access-`, delete 28 days after last
-  modification. `az storage account management-policy create` replaces the whole
-  policy, so send it together with the existing three rules.
-- No secret or SAS change. The preview workflow writes with the existing
-  connection string. The app's `PROD_RESTORE_PREVIEW_READ_URL` SAS is
-  container-level (`rl`), so it already covers the new blob names.
+- Create the private container `restore-removed-access` in the snapshot storage
+  account (`--public-access off`). The workflows write with the existing
+  `PROD_BLOB_CONNECTION_STRING`, which covers any container in the account.
+- Azure lifecycle rule `expire-removed-access-28-days`: the whole
+  `restore-removed-access` container (`pending/` and `restored/`), delete 28 days
+  after last modification. `az storage account management-policy create` replaces
+  the whole policy, so send it together with the existing three rules.
+- No SAS in N95. N99 creates one for this container.
 
 ## What N99 must do (carried forward)
 
-- Use the list from the preview the restore actually used (`preview_run_id`).
-- Skip any person or row that already exists. A list can come from a preview that
-  was never restored, or someone may have been put back already. Re-insert with the
-  original ids, so an existing row is a conflict, not a duplicate.
-- Task assignees cannot be put back from this file (decision 5).
+- Open `restored/<tenant>-<restore-run-id>.json` for the restore it puts people
+  back from.
+- Skip any row that already exists, by primary key **and** by unique keys:
+  `user_roles (user_id, tenant_id)`, `participants (event_id, user_id)`,
+  `officials (tenant_id, phone)` where not removed.
+- Skip rows whose parent is gone after the restore (event, stage, work area,
+  todo).
+- Skip people anonymised or deleted since the list was made (GDPR job, deleted
+  `auth.users`).
+- Task assignees cannot be put back from this file (decision 6).
 
 ## Risks
 
-- A preview with no restore leaves a list with names and phones for 28 days, in a
-  private container. Accepted (decision 3).
+- A preview with no restore leaves a pending list with names and phones for 28
+  days, in a private container with no SAS. Accepted.
+- The GDPR anonymisation job does not know about these files. A person
+  anonymised in the 28 days stays readable here until the file expires. Check
+  with the SEC-09 retention rules before the first real restore.
 - A slightly longer preview run (one extra read and upload).
 - No migration: the list only reads existing tables.
