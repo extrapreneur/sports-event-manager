@@ -4,7 +4,8 @@ Board card N95. Follow-up to N68 (decision 14, section 6 (b) of
 `n68-tenant-restore-write-plan.md`). The file this card saves is read by N99,
 which shows it on the Backups page and lets the admin choose who gets put back.
 
-Revised 2026-12-23 after two evaluations and a path sweep (see "Path sweep"). Any
+Revised 2026-12-23 after three evaluations, a path sweep (see "Path sweep") and
+a recheck of step 1 ("Where the rows are read from"). Any
 change to the flow must be checked against that table again.
 
 ## The flow
@@ -83,14 +84,19 @@ backup's.
   For `changed`, also the backup's row, so N99 can see what changes.
 - `user_roles`: one row per user and tenant (`0001_initial_schema.sql:35`). A
   role change on restore (admin in live, official in the backup) is `changed`.
+  The same user with the same role but another `id` or `created_at` is in
+  `tables` (the row is overwritten), but is not a loss for `access_lost`.
 - Participant link-only loss is `changed` with live `user_id` not null and
   backup `user_id` null or another user. Live `user_id` null against a backup user
   is a gain, not a loss: leave it out.
 - Officials with `invite_status` `pending` or `removed` are included too. The list
   is about rows, and N99 decides what to offer.
 - On top, an `access_lost` summary keyed by `user_id` (name, phone, which tables).
-  It must contain every user in the preview's `access.lose`, `event_lose` and
-  `participant_event_lose`.
+  It holds exactly the users who lose something: the preview's `access.lose`,
+  `event_lose` and `participant_event_lose`, plus `access.role_changes`. Not
+  every user with an entry in `tables`: a row that differs only in a timestamp
+  or `seen_at` is overwritten, but its person loses nothing. `tables` stays
+  complete, for re-creating rows.
 - Where `access_lost` gets name and phone: from the person's `officials` or
   `participants` row. A user with only a `user_roles` row (for example a tenant
   admin with no roster row) has neither: take the phone from `auth.users`, and
@@ -106,17 +112,42 @@ backup's.
   and only tables the backup has (`:173`). A table or column that exists only in
   live would be missing, yet the restore empties or overwrites it
   (`restore-tenant.sh:337-342`).
-- So: in the same loop, copy the **full** live rows (`SELECT *`, every live
-  column) of the 7 tables into a second local scratch schema (for example
-  `n95_live`), created from live's own column list. A people table that exists
-  only in live is copied the same way. Then do all the comparing locally and
-  write the list out with `\copy`. No keys or ids are ever sent back into a live
-  query.
+- So: in the same loop, right after a table's `n25_live` copy
+  (`diff-tenant.sh:228`), copy the **full** live rows of the 7 tables into a
+  second local scratch schema, `n95_live`. Then do the work locally. No lost
+  keys are sent back into a live query (the one exception is the phone lookup
+  below).
+  - **Not into `n25_live`.** Its compare takes `SELECT *` from `n25_live` against
+    the backup's shared columns (`:247-251`). Extra columns there would make
+    every row look changed, in the preview and in the re-diff after a restore.
+    `n25_live` stays exactly as today.
+  - **One `jsonb` per row:** `\copy (SELECT to_jsonb(t) FROM public."<table>" t
+WHERE <filter>) TO … WITH CSV`, into a local table `(row jsonb)`. A typed
+    copy cannot hold columns the local stack lacks.
+  - **"Lost" is decided from the typed copy, not from the JSON.** Keys and
+    `changed` come from the existing typed compare (`n25_live` against
+    `public.*`), plus the live-only rule below. JSON from two databases is not
+    reliably equal: a timestamp is written in the session's time zone, so the
+    same moment can be two strings. The `jsonb` row is only the `live` payload
+    that gets saved.
+  - **Timing:** the extra read runs after that table's fingerprint, so a change
+    in between makes the restore refuse, as for the existing copy.
 - **Live-only columns count as a change.** `changed` today compares only the
   shared columns (`diff-tenant.sh:244-249`). If a migration after the backup added
   a column, the restore resets it on every row, but no row would show as changed.
   So a row also counts as `changed` when any live-only column (the script's own
-  `ONLY_LIVE` list, `:192`) is not null.
+  `ONLY_LIVE` list, `:192`) is not null in its `jsonb` row.
+- Tables new in live (the loop at `:148`, fingerprints only): copy the full rows
+  there too, for any of the 7 tables. All their rows are `missing_in_backup`.
+  Tables dropped from live are skipped (`:195`): nothing is lost there.
+- Phone for `access_lost` when the person has no roster row: from **live**
+  `auth.users`. The local stack has the backup's users, so a new admin is not
+  there. The user ids go into that query as text, the same pattern as the
+  missing-users check (`:300-306`), already accepted.
+- Write the list to a path the workflow passes in (`DIFF_LIST_FILE`, under
+  `$RUNNER_TEMP`), not into `$WORK`: `$WORK` is deleted when the script exits
+  (`:82`). `set -euo pipefail` (`:52`) already fails the preview when the list
+  build fails.
 - The new SQL must run before the scratch schemas are dropped
   (`diff-tenant.sh:406`), and must drop `n95_live` the same way.
 - The restore re-runs `diff-tenant.sh` after the write (`restore-tenant.yml:502`).
@@ -225,7 +256,10 @@ carries it.
 summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 `/dev/null` (`:185`). On top:
 
-- Write the list with psql `\o` or `\copy (SELECT …) TO`. **Never** pass the list
+- Write the list with `psql -At -c "SELECT …" -o <file>` (or `\o`). **Not**
+  `\copy … TO`: it escapes backslashes, so any `\n` or `\"` in the JSON comes out
+  doubled and the file is no longer valid JSON. (Reading the live rows in with
+  `\copy … WITH CSV` is fine: CSV does not escape backslashes.) **Never** pass the list
   or report into a query as a variable (`-v x="$(cat file)"`, the `report.md`
   pattern at `diff-tenant.sh:487`): if that query fails, psql's error quotes the
   whole value, names and phones included, into stderr and from there into
@@ -241,9 +275,11 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 
 - [ ] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, style of
      `tenant-orphans.sql`): when `DIFF_RUN_ID` is set, copy the full live rows of
-     the 7 tables into `n95_live`, find the lost rows per table (see "What goes in
-     the list", live-only columns included), build `access_lost`, and write the
-     JSON with `\copy` to a path under `$RUNNER_TEMP`, not `report/`. Before the
+     the 7 tables into `n95_live` as `jsonb` (not into `n25_live`), find the lost
+     rows per table from the typed compare (see "Where the rows are read from",
+     live-only columns included), build `access_lost`, and write the JSON with
+     `psql -o` (not `\copy`) to `DIFF_LIST_FILE` under `$RUNNER_TEMP`, not
+     `report/` or `$WORK`. Before the
      scratch schemas are dropped. Without `DIFF_RUN_ID` (the re-diff), mark the
      report `made_by_restore`.
 - [ ] 2. `.github/workflows/restore-tenant-diff.yml`: set `DIFF_RUN_ID` and the
@@ -287,7 +323,15 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   - the restore's re-diff (no `DIFF_RUN_ID`) builds no list and marks the report
     `made_by_restore`
   - a column added to live after the backup, not null on a row that is otherwise
-    the same → `changed`
+    the same → `changed`, and the saved `live` row includes that column
+  - the same user, same role, another `user_roles.id` → in `tables`, not in
+    `access_lost`
+  - an official row that differs only in `seen_at` → in `tables`, not in
+    `access_lost`
+  - a name with a backslash and a quote in it → the list file parses as JSON
+    (`jq -e .`) and the value comes back unchanged
+  - the preview and the re-diff still give the same report as before N95 for
+    every table (`n25_live` unchanged)
   - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
     includes `preview_run_id`
 
