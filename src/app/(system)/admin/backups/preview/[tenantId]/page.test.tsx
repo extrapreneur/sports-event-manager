@@ -269,6 +269,31 @@ describe('RestorePreviewPage', () => {
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 
+    it('after a restore, gives the reason and still shows what the file step did', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: {
+          ...ready,
+          made_by_restore: true,
+          files_restore: {
+            uploaded: 5,
+            already_live: 2,
+            skipped_gdpr: 0,
+            missing_from_backup: 1,
+            failed: 0,
+          },
+        },
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/A restore was made from this preview/)).toBeTruthy()
+      expect(
+        screen.getByText('Last restore: 5 files uploaded, 0 failed, 1 not in the backup.')
+      ).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
     it('does not offer the restore when the slots cannot be listed', async () => {
       vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
       vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })

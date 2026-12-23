@@ -410,7 +410,7 @@ lose access and whose roles change (`user_roles`), and which users regain or los
 come back, live columns the restore cannot fill (NOT NULL, no default, not in
 the backup), and per bucket how many files the restored rows refer to, how
 many of those are missing live and how many are missing from the archive.
-Reports stored before N68d still open, but a restore needs a new preview.
+Reports stored before N68d or N95 still open, but a restore needs a new preview.
 
 **The restore section (N68f).** At the bottom of the preview page, _Restore
 this tenant_ shows that report in words, read it before every run. Under the
@@ -424,8 +424,9 @@ part, top to bottom:
 - warnings: claim conflicts that come back as pending, restore tables that
   did not exist in the backup's week and **will be emptied** for the tenant
   (`new_in_live_fingerprints` in the report).
-- **Files**: per bucket, files missing live and missing from the backup, and
-  after a real restore, what the file step did.
+- **Files**: per bucket, files missing live and missing from the backup.
+  After a real restore, the section shows the after-restore reason, and the
+  Files card under it gives what the file step did.
 - the three workflow inputs to enter (`slot`, `tenant_id`, `tenant_name`)
   and a link to the workflow.
 - **Who gains or loses access (n)**, closed by default: one row per change,
@@ -435,8 +436,9 @@ part, top to bottom:
   left (often a removed official) shows as "No name in live (id …)".
 
 When the restore would refuse the preview anyway, the section shows only the
-reason, and usually a _Run a new preview_ link: a report from before N68d, a
-tenant deleted since, live columns the backup cannot fill, tables not yet
+reason (after a restore, also the Files card), and usually a _Run a new
+preview_ link: a report from before N68d or N95, a restore already made from
+the stored preview, a tenant deleted since, live columns the backup cannot fill, tables not yet
 classified in `supabase/tenant-restore-tables.txt`, a source the workflow
 does not offer, or the backup in the slot being replaced since the preview
 (its ETag differs; the restore workflow refuses that too). One more reason
@@ -528,8 +530,8 @@ The file holds, per table (`user_roles`, `officials`, `official_events`,
 `changed` (the live and the backup row), and `access_lost`: each user who
 loses access, with name, phone and the tables it was lost in. The report the
 restore's own re-diff stores builds no list and is marked `made_by_restore`.
-The Backups page then says "A restore was made from this preview" and asks
-for a new preview.
+The Backups page then says "A restore was made from this preview", asks
+for a new preview, and still shows the Files card with the file step's counts.
 
 **It is personal data.** Names, phone numbers and whole rows, unlike the
 report. So the container has no SAS token: not the app's, and no other until

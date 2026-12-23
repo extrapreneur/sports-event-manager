@@ -18,7 +18,9 @@ import { PREVIEW_WORKFLOW, RESTORE_WORKFLOW } from './workflow-links'
 // start it: in GitHub (option C), with the values below. The app starts
 // nothing. When the restore would refuse this preview, only the reason is
 // shown, plus "run a new preview" unless the only reason is that the backups
-// could not be listed (a new preview cannot fix that).
+// could not be listed (a new preview cannot fix that). One exception: when a
+// restore's file step ran (files_restore is set), the blocked view still shows
+// the Files card, so what that step did stays visible.
 //
 // Order: what the restore is from, the access counts (three rows, like the
 // tables card's +/−/~), the warnings, the workflow inputs, and last, folded,
@@ -54,31 +56,38 @@ export function RestoreSection({
     return (
       <section className="mt-6">
         <h2 className="page-title mb-6">{t('backups.restore.title')}</h2>
-        <AppCard>
-          <ul className="flex flex-col gap-2 text-sm leading-relaxed text-destructive">
-            {blockers.map((b) => (
-              <li key={b}>
-                {t(`backups.restore.blocked.${b}`, {
-                  list: (report.blocking ?? [])
-                    .map((x) => x.columns.map((c) => `${x.table}.${c}`).join(', '))
-                    .join(', '),
-                  source: report.source ?? '?',
-                  slot: workflowSlotInput(report.source) ?? '?',
-                })}
-              </li>
-            ))}
-          </ul>
-          {blockers.some((b) => b !== 'slot-unchecked') && (
-            <a
-              href={PREVIEW_WORKFLOW}
-              target="_blank"
-              rel="noreferrer"
-              className={`mt-4 inline-block ${LINK}`}
-            >
-              {t('backups.restore.runPreview')} ↗
-            </a>
+        <div className="flex flex-col gap-4">
+          <AppCard>
+            <ul className="flex flex-col gap-2 text-sm leading-relaxed text-destructive">
+              {blockers.map((b) => (
+                <li key={b}>
+                  {t(`backups.restore.blocked.${b}`, {
+                    list: (report.blocking ?? [])
+                      .map((x) => x.columns.map((c) => `${x.table}.${c}`).join(', '))
+                      .join(', '),
+                    source: report.source ?? '?',
+                    slot: workflowSlotInput(report.source) ?? '?',
+                  })}
+                </li>
+              ))}
+            </ul>
+            {blockers.some((b) => b !== 'slot-unchecked') && (
+              <a
+                href={PREVIEW_WORKFLOW}
+                target="_blank"
+                rel="noreferrer"
+                className={`mt-4 inline-block ${LINK}`}
+              >
+                {t('backups.restore.runPreview')} ↗
+              </a>
+            )}
+          </AppCard>
+          {report.files_restore && (
+            <AppCard>
+              <Files report={report} t={t} />
+            </AppCard>
           )}
-        </AppCard>
+        </div>
       </section>
     )
   }
