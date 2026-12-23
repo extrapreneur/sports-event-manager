@@ -106,10 +106,19 @@ backup's.
   and only tables the backup has (`:173`). A table or column that exists only in
   live would be missing, yet the restore empties or overwrites it
   (`restore-tenant.sh:337-342`).
-- So: use `n25_live` against `public.*` to find **which** keys are lost, then read
-  the **whole rows** for those keys from live prod (read-only). If a people table
-  exists only in live, read all its tenant rows from live.
-- The new SQL must run before `n25_live` is dropped (`diff-tenant.sh:406`).
+- So: in the same loop, copy the **full** live rows (`SELECT *`, every live
+  column) of the 7 tables into a second local scratch schema (for example
+  `n95_live`), created from live's own column list. A people table that exists
+  only in live is copied the same way. Then do all the comparing locally and
+  write the list out with `\copy`. No keys or ids are ever sent back into a live
+  query.
+- **Live-only columns count as a change.** `changed` today compares only the
+  shared columns (`diff-tenant.sh:244-249`). If a migration after the backup added
+  a column, the restore resets it on every row, but no row would show as changed.
+  So a row also counts as `changed` when any live-only column (the script's own
+  `ONLY_LIVE` list, `:192`) is not null.
+- The new SQL must run before the scratch schemas are dropped
+  (`diff-tenant.sh:406`), and must drop `n95_live` the same way.
 - The restore re-runs `diff-tenant.sh` after the write (`restore-tenant.yml:502`).
   Gate the new list on an explicit `DIFF_RUN_ID`, set only in
   `restore-tenant-diff.yml`. The re-diff then builds no list and stores a preview
@@ -152,6 +161,19 @@ carries it.
   (`restore-tenant.yml:196-206`) and to `needsNewPreview`
   (`src/lib/backup/restore-previews.ts:149`). Old previews then ask for a new
   preview, the same way the other `has(...)` checks do.
+- **The after-restore preview needs its own message.** The restore's re-diff
+  stores a preview with no `preview_run_id`, on purpose. Without a fix, the
+  Backups page would show "This preview is from an older version…"
+  (`restore-section.ts:60`, `admin.json:1120`) after **every** restore, about a
+  preview that is brand new. So: mark the re-diff's report (for example
+  `"made_by_restore": true`), and add a blocker `after-restore` to
+  `restoreBlockers`, checked before `old-format`, with its own text: "A restore
+  was made from this preview. Run a new preview to restore again." In both
+  locales.
+- **Where the copy step gets the ids:** the "Check the stored preview" step reads
+  `preview_run_id` and `preview_run_attempt` from `preview.json` and outputs
+  them, next to its existing outputs. The copy step builds the blob name from
+  those outputs, never from the preview file again.
 - `restore-tenant.sh`/the workflow refuses a `preview_run_id` or
   `preview_run_attempt` that is not digits. Both go into the blob name.
 - **The pending list must still exist before the write.** A preview has no age
@@ -218,27 +240,37 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 ## Steps
 
 - [ ] 1. `scripts/ops/diff-tenant.sh` (or a new helper SQL it runs, style of
-     `tenant-orphans.sql`): when `DIFF_RUN_ID` is set, find the lost keys per
-     table (see "What goes in the list"), read the whole rows from live, build
-     `access_lost`, and write the JSON to a file. Before `n25_live` is dropped.
+     `tenant-orphans.sql`): when `DIFF_RUN_ID` is set, copy the full live rows of
+     the 7 tables into `n95_live`, find the lost rows per table (see "What goes in
+     the list", live-only columns included), build `access_lost`, and write the
+     JSON with `\copy` to a path under `$RUNNER_TEMP`, not `report/`. Before the
+     scratch schemas are dropped. Without `DIFF_RUN_ID` (the re-diff), mark the
+     report `made_by_restore`.
 - [ ] 2. `.github/workflows/restore-tenant-diff.yml`: set `DIFF_RUN_ID` and the
-     attempt. Upload the list to `restore-removed-access/pending/…` **before** the
-     preview upload, and fail the step if it fails. Add `preview_run_id` and
+     attempt. Create the container `restore-removed-access` if missing, like
+     `restore-previews` (`restore-tenant-diff.yml:207-210`). Upload the list to
+     `pending/…` **before** the preview upload, fail the step if it fails, and
+     delete the local file after the upload. Add `preview_run_id` and
      `preview_run_attempt` to the preview report.
 - [ ] 3. `.github/workflows/restore-tenant.yml` and `scripts/ops/restore-tenant.sh`:
      jq gate requires `preview_run_id` and `preview_run_attempt` (digits only).
      "Check the stored preview" refuses when the pending list is missing or more
-     than 27 days old. New copy step right after "Save the undo point", with
+     than 27 days old, and outputs `preview_run_id` and the attempt. New copy step right after "Save the undo point", with
      `!inputs.dry_run && steps.write.outputs.code == '0' && !cancelled()`: copy the
      pending list to `restored/…` with the wait loop. Record `preview_run_id` in
      the audit `detail`.
-- [ ] 4. `src/lib/backup/restore-previews.ts`: `needsNewPreview` requires
-     `preview_run_id`. Update its test.
+- [ ] 4. App: `src/lib/backup/restore-previews.ts` — `needsNewPreview` requires
+     `preview_run_id`, and the schema reads `made_by_restore`.
+     `src/lib/backup/restore-section.ts` — new blocker `after-restore`, checked
+     before `old-format`. Its text in `public/locales/en/admin.json` and
+     `public/locales/sv/admin.json`. Update the tests of both files.
 - [ ] 5. `docs/ops/backup-and-restore.md`: the new container, the file (names,
      shape, retention), the privacy rule (personal data, no SAS until N99), and
      the 4th lifecycle rule in the checklist. In the §6 runbook's exit-4 /
      cancelled-during-the-write row: "if committed, also copy the pending list to
-     `restored/` by hand".
+     `restored/` by hand". A new row "Copying the removed-access list, after a
+     commit": copy `pending/` to `restored/` by hand, before the pending list's 28
+     days run out.
 - [ ] 6. Harness tests (`scripts/ops/test/`). Insert the live-only rows in the
      test scripts, not the fixture (the fixture is applied to both DBs). Rows with
      a `user_id` need `auth.users` in both DBs. Cases:
@@ -252,7 +284,10 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
   - a new shift and a shift moved to another official, for an official who stays
   - every user in `access.lose`, `event_lose` and `participant_event_lose` is in
     `access_lost`
-  - the restore's re-diff (no `DIFF_RUN_ID`) builds no list
+  - the restore's re-diff (no `DIFF_RUN_ID`) builds no list and marks the report
+    `made_by_restore`
+  - a column added to live after the backup, not null on a row that is otherwise
+    the same → `changed`
   - the `tenant_restored` audit assertion in `restore-tenant.test.sh` case 7
     includes `preview_run_id`
 
@@ -262,11 +297,13 @@ summary beyond "done", the tenant id masked, `diff-tenant.sh` stdout to
 - [ ] 7. Run `npm run test:restore-harness`, then `npm run test:restore-tenant`,
      one after the other: both use fixed DB names. Run the app tests for
      `restore-previews.ts`.
-- [ ] 8. After merge and the manual Azure steps, test the Azure steps on the "Eddo
-     testar" tenant in prod (free for live tests). Eddo runs the workflows:
+- [ ] 8. After merge, test the Azure steps on the "Eddo testar" tenant in prod
+     (free for live tests). Eddo runs the workflows:
   - a preview → a `pending/` list exists
   - a restore as a dry run → passes the checks, and **no** `restored/` list
   - a real restore → a `restored/` list, a copy of the pending one
+  - the Backups page (after the next prod deploy) → "A restore was made from this
+    preview…", not "older version"
 
 ## Path sweep
 
@@ -305,18 +342,38 @@ fill this table in again before building.
    by the fingerprint check.
 7. A leftover pending list, harmless. It expires after 28 days.
 
+Two more checks, not workflow paths (added after the third evaluation):
+
+- **Readers of changed data.** The preview report gains `preview_run_id`,
+  `preview_run_attempt` and `made_by_restore`. Its readers: the restore's jq
+  gate, `restore-tenant.sh`'s `preview_sql`, and the app (`restore-previews.ts`,
+  `restore-section.ts`, the Backups page). Without a fix, the after-restore
+  preview would show "older version" → the `after-restore` blocker.
+- **Merge-day order.** The workflows run from main as soon as the PR merges, and
+  the app only changes at the next prod deploy.
+  - The preview creates the container itself, so nothing fails on merge day.
+  - The lifecycle rule must exist **before merge**. Otherwise the first lists
+    have no expiry.
+  - Between merge and the next prod deploy, the old app shows old previews as
+    "Ready to restore", but the workflow refuses them ("Run a new preview").
+    Harmless: say so in the PR.
+
 The sweep covers when and how each step runs. It does not re-check what gets
 saved ("What goes in the list"). That is covered by the harness cases in step 6.
 
 ## Manual steps (Eddo)
 
-- Create the private container `restore-removed-access` in the snapshot storage
-  account (`--public-access off`). The workflows write with the existing
-  `PROD_BLOB_CONNECTION_STRING`, which covers any container in the account.
-- Azure lifecycle rule `expire-removed-access-28-days`: the whole
-  `restore-removed-access` container (`pending/` and `restored/`), delete 28 days
-  after last modification. `az storage account management-policy create` replaces
-  the whole policy, so send it together with the existing three rules.
+- **Before merge:** Azure lifecycle rule `expire-removed-access-28-days`: the
+  whole `restore-removed-access` container (`pending/` and `restored/`), delete 28
+  days after last modification. `az storage account management-policy create`
+  replaces the whole policy, so send it together with the existing three rules.
+  **Educated guess:** the rule can be created before the container exists (it is
+  a name-prefix filter). Check with `az storage account management-policy show`
+  afterwards.
+- No container to create by hand: the preview creates `restore-removed-access`
+  (private) on its first run, like `restore-previews`. The workflows write with
+  the existing `PROD_BLOB_CONNECTION_STRING`, which covers any container in the
+  account.
 - No SAS in N95. N99 creates one for this container.
 
 ## What N99 must do (carried forward)
@@ -341,5 +398,8 @@ saved ("What goes in the list"). That is covered by the harness cases in step 6.
 - The GDPR anonymisation job does not know about these files. A person
   anonymised in the 28 days stays readable here until the file expires. Check
   with the SEC-09 retention rules before the first real restore.
-- A slightly longer preview run (one extra read and upload).
+- A row added and then removed again between the preview and the restore ends up
+  in the list, though the restore does not remove it. Very unlikely. Accepted:
+  N99 skips rows that already exist anyway.
+- A slightly longer preview run (one extra copy of 7 tables and one upload).
 - No migration: the list only reads existing tables.
