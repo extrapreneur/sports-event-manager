@@ -905,7 +905,8 @@ and the diff; only `RESTORE_DB_URL` writes.
         --resource-group "$RG" --query "policy.rules[].name" -o tsv   # four names again
       ```
 
-- [ ] Blob versioning and soft delete off on the same storage account (N95),
+- [x] Blob versioning and soft delete off on the same storage account (N95,
+      checked 2026-12-23: both off),
       before the N95 merge. With either on, a list the lifecycle rule
       deletes survives as an old version or a soft-deleted blob, with its
       names and phone numbers, past the 28 days. Check:
