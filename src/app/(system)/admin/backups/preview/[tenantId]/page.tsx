@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation'
 import { AppCard } from '@/components/ui/app-card'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
 import { resolveAccessNames, type AccessNames } from '@/lib/backup/access-names'
+import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
+import type { SlotListings } from '@/lib/backup/restore-section'
 import {
   readRestorePreview,
   type RestorePreviewReport,
@@ -18,6 +20,8 @@ import { driftList, missingUsersList, RestoreSection } from '../../_components/r
 // N25 step 2: one tenant's restore preview — what restoring it from a weekly
 // backup would do to live prod, as written by restore-tenant-diff.yml. Counts,
 // ids and column names only; the report never holds values.
+
+const OP = 'GET /admin/backups/preview'
 
 interface Props {
   params: Promise<{ tenantId: string }>
@@ -36,9 +40,13 @@ export default async function RestorePreviewPage({ params }: Props) {
   const t = await getServerTranslation(language, 'admin')
   const supabase = await createSupabaseServerClient()
 
-  const [read, tenantResult] = await Promise.all([
+  // N98: the slots too, so the restore section can tell whether the slot
+  // still holds the archive this preview saw (its ETag).
+  const [read, tenantResult, weekly, undo] = await Promise.all([
     readRestorePreview(tenantId),
     supabase.from('tenants').select('name').eq('id', tenantId).maybeSingle(),
+    listWeeklySlots(OP),
+    readRestoreSlot(OP),
   ])
   if (read.status === 'not-found' || read.status === 'unconfigured') notFound()
   if (tenantResult.error) throw tenantResult.error
@@ -72,6 +80,7 @@ export default async function RestorePreviewPage({ params }: Props) {
           names={names}
           t={t}
           language={language}
+          listings={{ weekly, undo }}
         />
       )}
     </div>
@@ -105,12 +114,14 @@ function PreviewBody({
   names,
   t,
   language,
+  listings,
 }: {
   report: RestorePreviewReport
   tenantName: string | null
   names: AccessNames
   t: Awaited<ReturnType<typeof getServerTranslation>>
   language: string
+  listings: SlotListings
 }) {
   // keep-live tables are never restored (supabase/tenant-restore-tables.txt),
   // so their differences are shown apart: they are what stays, not what changes.
@@ -203,6 +214,7 @@ function PreviewBody({
           names={names}
           previewedWhen={when ?? report.generated_at}
           language={language}
+          listings={listings}
           t={t}
         />
 

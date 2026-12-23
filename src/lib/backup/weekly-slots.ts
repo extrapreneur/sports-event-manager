@@ -32,6 +32,13 @@ export interface WeeklySlot {
   capturedAt: Date
   /** From blob metadata `isoweek`; null on a blob written without it. */
   isoWeek: number | null
+  /**
+   * N98: the blob's ETag, quotes stripped, the same form a preview stores as
+   * source_etag. Changes whenever the weekly backup replaces the slot, so a
+   * preview whose source_etag differs describes an archive that is gone.
+   * Null if Azure's response lacks it.
+   */
+  etag: string | null
 }
 
 export interface SlotAssessment {
@@ -59,8 +66,19 @@ function tag(block: string, name: string): string | null {
 }
 
 /**
+ * The ETag as the workflows store it: they strip the quotes Azure puts around
+ * it (`tr -d '"'`). The list XML may carry them raw or as &quot;.
+ */
+function etagOf(block: string): string | null {
+  const raw = tag(block, 'Etag')
+  if (raw === null) return null
+  const etag = raw.replace(/&quot;|"/g, '')
+  return etag === '' ? null : etag
+}
+
+/**
  * Parses an Azure List Blobs response (`comp=list&include=metadata`). Azure
- * returns a fixed XML shape, and only four leaf values are needed, so this
+ * returns a fixed XML shape, and only a few leaf values are needed, so this
  * reads them directly rather than pulling in an XML parser or the Azure SDK.
  * Blobs with no usable date are skipped rather than guessed at.
  */
@@ -77,7 +95,7 @@ export function parseBlobList(xml: string): WeeklySlot[] {
     const week = tag(block, 'isoweek')
     const isoWeek = week !== null && /^\d+$/.test(week) ? Number(week) : null
 
-    slots.push({ name, capturedAt, isoWeek })
+    slots.push({ name, capturedAt, isoWeek, etag: etagOf(block) })
   }
   return slots
 }
@@ -86,6 +104,8 @@ export interface RestoreSlot {
   /** The tenant whose restore took this snapshot; null if the metadata lacks a uuid. */
   tenantId: string | null
   capturedAt: Date
+  /** N98: same as WeeklySlot.etag, for a preview of slot pre-restore. */
+  etag: string | null
 }
 
 const RESTORE_SLOT = 'pre-restore.tar.gz'
@@ -103,7 +123,11 @@ export function parseRestoreSlot(xml: string): RestoreSlot | null {
     const capturedAt = captured ? new Date(captured) : null
     if (!capturedAt || Number.isNaN(capturedAt.getTime())) return null
     const tenant = tag(block, 'tenant')
-    return { tenantId: tenant && UUID.test(tenant) ? tenant : null, capturedAt }
+    return {
+      tenantId: tenant && UUID.test(tenant) ? tenant : null,
+      capturedAt,
+      etag: etagOf(block),
+    }
   }
   return null
 }

@@ -4,8 +4,9 @@ import type { RestorePreviewReport } from '@/lib/backup/restore-previews'
 import {
   parseSlotLabel,
   restoreBlockers,
+  type SlotListings,
   tablesToEmpty,
-  workflowSourceInput,
+  workflowSlotInput,
 } from '@/lib/backup/restore-section'
 import type { getServerTranslation } from '@/lib/i18n/server'
 import { AccessCounts, AccessList } from './access-changes'
@@ -15,8 +16,9 @@ import { PREVIEW_WORKFLOW, RESTORE_WORKFLOW } from './workflow-links'
 // N68f: the bottom of a tenant's restore preview. What the restore will do
 // beyond the table counts above (access, emptied tables, files), and how to
 // start it: in GitHub (option C), with the values below. The app starts
-// nothing. When the restore would refuse this preview, only the reason and
-// "run a new preview" are shown.
+// nothing. When the restore would refuse this preview, only the reason is
+// shown, plus "run a new preview" unless the only reason is that the backups
+// could not be listed (a new preview cannot fix that).
 //
 // Order: what the restore is from, the access counts (three rows, like the
 // tables card's +/−/~), the warnings, the workflow inputs, and last, folded,
@@ -33,6 +35,7 @@ export function RestoreSection({
   names,
   previewedWhen,
   language,
+  listings,
   t,
 }: {
   report: RestorePreviewReport
@@ -41,9 +44,11 @@ export function RestoreSection({
   names: AccessNames
   previewedWhen: string
   language: string
+  /** N98: the backup slots now, to tell whether the preview's archive is still there. */
+  listings: SlotListings
   t: T
 }) {
-  const blockers = restoreBlockers(report, tenantName !== null)
+  const blockers = restoreBlockers(report, tenantName !== null, listings)
 
   if (blockers.length > 0 || tenantName === null) {
     return (
@@ -58,18 +63,21 @@ export function RestoreSection({
                     .map((x) => x.columns.map((c) => `${x.table}.${c}`).join(', '))
                     .join(', '),
                   source: report.source ?? '?',
+                  slot: workflowSlotInput(report.source) ?? '?',
                 })}
               </li>
             ))}
           </ul>
-          <a
-            href={PREVIEW_WORKFLOW}
-            target="_blank"
-            rel="noreferrer"
-            className={`mt-4 inline-block ${LINK}`}
-          >
-            {t('backups.restore.runPreview')} ↗
-          </a>
+          {blockers.some((b) => b !== 'slot-unchecked') && (
+            <a
+              href={PREVIEW_WORKFLOW}
+              target="_blank"
+              rel="noreferrer"
+              className={`mt-4 inline-block ${LINK}`}
+            >
+              {t('backups.restore.runPreview')} ↗
+            </a>
+          )}
         </AppCard>
       </section>
     )
@@ -108,7 +116,7 @@ export function RestoreSection({
         <AppCard>
           <h3 className="text-sm font-medium text-ink">{t('backups.restore.inputsTitle')}</h3>
           <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
-            <Input name="source" value={workflowSourceInput(report.source) ?? '?'} />
+            <Input name="slot" value={workflowSlotInput(report.source) ?? '?'} />
             <Input name="tenant_id" value={report.tenant_id} />
             <Input name="tenant_name" value={tenantName} />
           </dl>

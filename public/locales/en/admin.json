@@ -1076,6 +1076,7 @@
       "none": "No preview yet",
       "previewed": "Previewed {{when}} · slot {{slot}}, week {{week}}",
       "open": "Open",
+      "ready": "Ready to restore",
       "unconfigured": "This environment has no preview storage configured. Only production has previews.",
       "listFailed": "The previews could not be listed. The access token may have expired — see section 6 of the runbook."
     },
@@ -1117,6 +1118,8 @@
       "age": "Previewed {{when}}. The restore refuses if live data changed since then; run a new preview in that case.",
       "blocked": {
         "old-format": "This preview is from an older version and lacks what the restore needs. Run a new preview.",
+        "slot-changed": "The backup in slot {{slot}} has changed since this preview was made. Run a new preview.",
+        "slot-unchecked": "The backups could not be listed, so this page cannot check that slot {{slot}} still holds the backup this preview saw. Reload the page. If that does not help, see section 4c of the runbook — the access token may have expired.",
         "tenant-gone": "The tenant no longer exists in live prod. The restore only writes back a tenant that still exists.",
         "blocking": "Live has required columns the backup cannot fill: {{list}}. The restore refuses this backup.",
         "unclassified": "Some tables are not classified. The restore refuses until supabase/tenant-restore-tables.txt lists them.",

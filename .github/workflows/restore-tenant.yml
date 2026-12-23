@@ -41,7 +41,7 @@ name: 'Tenant restore (writes to prod)'
 on:
   workflow_dispatch:
     inputs:
-      source:
+      slot:
         description: 'Slot to restore from: a weekly slot, or pre-restore to undo the last restore. Must be the slot of the stored preview.'
         required: true
         type: choice
@@ -71,7 +71,7 @@ concurrency:
 
 jobs:
   restore:
-    name: Restore a tenant from slot ${{ inputs.source }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    name: Restore a tenant from slot ${{ inputs.slot }}${{ inputs.dry_run && ' (dry run)' || '' }}
     runs-on: ubuntu-latest
     environment: tenant-restore
     timeout-minutes: 60
@@ -115,7 +115,7 @@ jobs:
         env:
           BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
           TENANT_ID: ${{ inputs.tenant_id }}
-          SLOT: ${{ inputs.source }}
+          SLOT: ${{ inputs.slot }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           blob_exists() {
@@ -522,7 +522,7 @@ jobs:
         env:
           BLOB_CONN_STR: ${{ secrets.PROD_BLOB_CONNECTION_STRING }}
           TENANT_ID: ${{ inputs.tenant_id }}
-          SLOT: ${{ inputs.source }}
+          SLOT: ${{ inputs.slot }}
           WEEK: ${{ steps.preview.outputs.week }}
           SOURCE: ${{ steps.preview.outputs.blob }}
           SOURCE_ETAG: ${{ steps.preview.outputs.etag }}

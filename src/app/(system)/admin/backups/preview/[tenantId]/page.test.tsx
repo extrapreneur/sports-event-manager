@@ -6,6 +6,7 @@ import { readRestorePreview, RestorePreviewReport } from '@/lib/backup/restore-p
 import { notFound } from 'next/navigation'
 import { resolveAccessNames } from '@/lib/backup/access-names'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
 
 const TENANT = '354fbfd8-e8ea-4853-a3cd-88ecda3aa154'
 
@@ -26,6 +27,11 @@ vi.mock('@/lib/backup/access-names', () => ({
 vi.mock('@/lib/backup/restore-previews', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/backup/restore-previews')>()),
   readRestorePreview: vi.fn(),
+}))
+
+vi.mock('@/lib/backup/list-slots', () => ({
+  listWeeklySlots: vi.fn(),
+  readRestoreSlot: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -106,6 +112,19 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(requireSystemAdmin).mockResolvedValue({ user: { id: 'user-1' } } as never)
   vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report })
+  // N98: slot 2 still holds the archive the ready report below saw.
+  vi.mocked(listWeeklySlots).mockResolvedValue({
+    status: 'ok',
+    slots: [
+      {
+        name: 'weekly-slot-2.tar.gz',
+        capturedAt: new Date('2026-12-13T09:12:00Z'),
+        isoWeek: 50,
+        etag: '0x8DE1A2B3C4D5E6F',
+      },
+    ],
+  })
+  vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'ok', slot: null })
 })
 
 describe('RestorePreviewPage', () => {
@@ -226,13 +245,65 @@ describe('RestorePreviewPage', () => {
       expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
     })
 
+    // N98: the restore refuses a slot replaced since the preview; so does the page.
+    it('asks for a new preview when the slot has changed since', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+      vi.mocked(listWeeklySlots).mockResolvedValue({
+        status: 'ok',
+        slots: [
+          {
+            name: 'weekly-slot-2.tar.gz',
+            capturedAt: new Date('2026-12-20T09:12:00Z'),
+            isoWeek: 51,
+            etag: '0x8DE99999999999',
+          },
+        ],
+      })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(screen.getByText(/backup in slot 2 has changed since this preview/)).toBeTruthy()
+      expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('does not offer the restore when the slots cannot be listed', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
+      vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(
+        screen.getByText(/The backups could not be listed, so this page cannot check/)
+      ).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Run a new preview/ })).toBeNull()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
+    it('still links to a new preview when another reason comes with the unreadable list', async () => {
+      vi.mocked(readRestorePreview).mockResolvedValue({
+        status: 'ok',
+        report: { ...ready, tenant_in_live: false },
+      })
+      vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+
+      render(await RestorePreviewPage({ params }))
+
+      expect(
+        screen.getByText(/The backups could not be listed, so this page cannot check/)
+      ).toBeTruthy()
+      expect(screen.getByText(/The restore only writes back a tenant/)).toBeTruthy()
+      expect(screen.getByRole('link', { name: /Run a new preview/ })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /Open the restore workflow/ })).toBeNull()
+    })
+
     it('gives the workflow inputs and links to the restore workflow', async () => {
       vi.mocked(readRestorePreview).mockResolvedValue({ status: 'ok', report: ready })
 
       render(await RestorePreviewPage({ params }))
 
       expect(screen.getByText(/for slot 2, week 50, taken Dec 13, 09:12 UTC/)).toBeTruthy()
-      expect(screen.getByText('source').nextSibling?.textContent).toBe('2')
+      expect(screen.getByText('slot').nextSibling?.textContent).toBe('2')
       expect(screen.getByText('tenant_id').nextSibling?.textContent).toBe(TENANT)
       expect(screen.getByText('tenant_name').nextSibling?.textContent).toBe('Micke testar')
       expect(

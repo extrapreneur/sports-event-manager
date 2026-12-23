@@ -10,6 +10,8 @@ export interface PreviewRow {
   name: string
   /** "Previewed 2 hours ago · slot 3, week 47", or null when there is none. */
   previewed: string | null
+  /** N98: the preview page would offer the restore (isReadyToRestore). */
+  ready: boolean
 }
 
 interface Props {
@@ -19,6 +21,7 @@ interface Props {
   runHref: string
   noPreview: string
   openLabel: string
+  readyLabel: string
   /** Shown instead of the rows when the previews cannot be listed. */
   unavailable?: string
   rows: PreviewRow[]
@@ -31,6 +34,7 @@ export function RestorePreviewsCard({
   runHref,
   noPreview,
   openLabel,
+  readyLabel,
   unavailable,
   rows,
 }: Props) {
@@ -51,7 +55,14 @@ export function RestorePreviewsCard({
                 <p className="select-all truncate font-mono text-xs text-ink-faint">
                   {row.tenantId}
                 </p>
-                <p className="mt-0.5 text-xs text-ink-label">{row.previewed ?? noPreview}</p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-label">
+                  <span>{row.previewed ?? noPreview}</span>
+                  {row.ready && (
+                    <span className="rounded-full bg-status-ok-bg px-2 py-0.5 font-semibold text-status-ok-text">
+                      {readyLabel}
+                    </span>
+                  )}
+                </p>
               </div>
               {row.previewed && (
                 <Link

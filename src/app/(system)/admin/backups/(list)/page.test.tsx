@@ -3,7 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SystemBackupsPage from './page'
 import { requireSystemAdmin } from '@/lib/auth/tenant'
 import { listWeeklySlots, readRestoreSlot } from '@/lib/backup/list-slots'
-import { listRestorePreviews } from '@/lib/backup/restore-previews'
+import {
+  listRestorePreviews,
+  readRestorePreview,
+  RestorePreviewReport,
+} from '@/lib/backup/restore-previews'
 import { notFound } from 'next/navigation'
 
 vi.mock('@/lib/auth/tenant', () => ({
@@ -15,8 +19,11 @@ vi.mock('@/lib/backup/list-slots', () => ({
   readRestoreSlot: vi.fn(),
 }))
 
-vi.mock('@/lib/backup/restore-previews', () => ({
+// Partial: isReadyToRestore needs the real needsNewPreview and schema.
+vi.mock('@/lib/backup/restore-previews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/backup/restore-previews')>()),
   listRestorePreviews: vi.fn(),
+  readRestorePreview: vi.fn(),
 }))
 
 const TENANTS = [
@@ -44,7 +51,35 @@ type CardProps = {
   facts?: Fact[]
   note?: string
   unavailable?: string
-  rows?: { tenantId: string; name: string; previewed: string | null }[]
+  rows?: { tenantId: string; name: string; previewed: string | null; ready: boolean }[]
+}
+
+/** A report the restore accepts, as in restore-section.test.ts. */
+function report(tenantId: string, overrides: Record<string, unknown> = {}) {
+  return RestorePreviewReport.parse({
+    tenant_id: tenantId,
+    tenant_in_live: true,
+    generated_at: '2026-11-24T14:00:00Z',
+    slot: '3 (ISO week 47, captured 2026-11-23T09:12:00Z)',
+    source: 'weekly-slot-3.tar.gz',
+    source_etag: '0x8DE1A2B3C4D5E6F',
+    tables_new_in_live: '',
+    tables: [],
+    missing_users: [],
+    access: {
+      regain: [],
+      lose: [],
+      role_changes: [],
+      event_regain: [],
+      event_lose: [],
+      participant_event_regain: [],
+      participant_event_lose: [],
+    },
+    claim_conflicts_returning: 0,
+    blocking: [],
+    files: [],
+    ...overrides,
+  })
 }
 
 // Same approach as the health page test: read the props each card was given
@@ -67,6 +102,7 @@ const slot = (name: string, iso: string, isoWeek: number) => ({
   name,
   capturedAt: new Date(iso),
   isoWeek,
+  etag: null,
 })
 
 beforeEach(() => {
@@ -75,6 +111,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.mocked(requireSystemAdmin).mockResolvedValue({ user: { id: 'user-1' } } as never)
   vi.mocked(listRestorePreviews).mockResolvedValue({ status: 'ok', previews: [] })
+  vi.mocked(readRestorePreview).mockResolvedValue({ status: 'not-found' })
   vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'ok', slots: [] })
   vi.mocked(readRestoreSlot).mockResolvedValue({ status: 'ok', slot: null })
 })
@@ -200,9 +237,111 @@ describe('SystemBackupsPage', () => {
           tenantId: TENANTS[0].id,
           name: 'Micke testar',
           previewed: 'Previewed 2 hours ago · slot 3, week 47',
+          ready: false,
         },
-        { tenantId: TENANTS[1].id, name: 'Viadal', previewed: null },
+        { tenantId: TENANTS[1].id, name: 'Viadal', previewed: null, ready: false },
       ])
+    })
+
+    describe('ready to restore (N98)', () => {
+      const previewFor = (tenantId: string) => ({
+        tenantId,
+        generatedAt: new Date('2026-11-24T14:00:00Z'),
+        slot: '3',
+        isoWeek: 47,
+      })
+
+      // Slot 3 still holds the archive report() saw.
+      beforeEach(() => {
+        vi.mocked(listWeeklySlots).mockResolvedValue({
+          status: 'ok',
+          slots: [
+            {
+              ...slot('weekly-slot-3.tar.gz', '2026-11-23T09:12:00Z', 47),
+              etag: '0x8DE1A2B3C4D5E6F',
+            },
+          ],
+        })
+      })
+
+      it('marks a tenant whose preview the restore would accept', async () => {
+        vi.mocked(listRestorePreviews).mockResolvedValue({
+          status: 'ok',
+          previews: [previewFor(TENANTS[0].id)],
+        })
+        vi.mocked(readRestorePreview).mockResolvedValue({
+          status: 'ok',
+          report: report(TENANTS[0].id),
+        })
+
+        const card = findByTitle(await SystemBackupsPage(), 'Restore previews')
+
+        expect(card?.rows?.map((r) => r.ready)).toEqual([true, false])
+      })
+
+      it('does not mark a blocked, old-format or unreadable preview', async () => {
+        vi.mocked(listRestorePreviews).mockResolvedValue({
+          status: 'ok',
+          previews: [previewFor(TENANTS[0].id), previewFor(TENANTS[1].id)],
+        })
+        vi.mocked(readRestorePreview).mockImplementation(async (tenantId) =>
+          tenantId === TENANTS[0].id
+            ? {
+                status: 'ok',
+                report: report(tenantId, { blocking: [{ table: 'events', columns: 'needed_a' }] }),
+              }
+            : { status: 'error' }
+        )
+
+        const card = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(card?.rows?.map((r) => r.ready)).toEqual([false, false])
+
+        vi.mocked(readRestorePreview).mockResolvedValue({
+          status: 'ok',
+          report: report(TENANTS[0].id, { source_etag: undefined }),
+        })
+        const again = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(again?.rows?.[0].ready).toBe(false)
+      })
+
+      it('does not mark a preview whose slot has changed or cannot be checked', async () => {
+        vi.mocked(listRestorePreviews).mockResolvedValue({
+          status: 'ok',
+          previews: [previewFor(TENANTS[0].id)],
+        })
+        vi.mocked(readRestorePreview).mockResolvedValue({
+          status: 'ok',
+          report: report(TENANTS[0].id),
+        })
+
+        vi.mocked(listWeeklySlots).mockResolvedValue({
+          status: 'ok',
+          slots: [
+            {
+              ...slot('weekly-slot-3.tar.gz', '2026-11-30T09:12:00Z', 48),
+              etag: '0x8DE99999999999',
+            },
+          ],
+        })
+        const changed = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(changed?.rows?.[0].ready).toBe(false)
+
+        vi.mocked(listWeeklySlots).mockResolvedValue({ status: 'error' })
+        const unchecked = findByTitle(await SystemBackupsPage(), 'Restore previews')
+        expect(unchecked?.rows?.[0].ready).toBe(false)
+      })
+
+      it('reads only the tenants that have a preview', async () => {
+        vi.mocked(listRestorePreviews).mockResolvedValue({
+          status: 'ok',
+          previews: [previewFor(TENANTS[0].id)],
+        })
+
+        await SystemBackupsPage()
+
+        expect(readRestorePreview).toHaveBeenCalledTimes(1)
+        expect(readRestorePreview).toHaveBeenCalledWith(TENANTS[0].id)
+      })
     })
 
     it('says so when previews are not configured, and still lists the slots', async () => {
@@ -232,7 +371,11 @@ describe('SystemBackupsPage', () => {
     it('names the tenant whose restore left the undo point', async () => {
       vi.mocked(readRestoreSlot).mockResolvedValue({
         status: 'ok',
-        slot: { tenantId: TENANTS[1].id, capturedAt: new Date('2026-12-21T09:30:00Z') },
+        slot: {
+          tenantId: TENANTS[1].id,
+          capturedAt: new Date('2026-12-21T09:30:00Z'),
+          etag: null,
+        },
       })
 
       const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
@@ -246,7 +389,7 @@ describe('SystemBackupsPage', () => {
     ])('shows a question mark when the undo point %s', async (_label, tenantId) => {
       vi.mocked(readRestoreSlot).mockResolvedValue({
         status: 'ok',
-        slot: { tenantId, capturedAt: new Date('2026-12-21T09:30:00Z') },
+        slot: { tenantId, capturedAt: new Date('2026-12-21T09:30:00Z'), etag: null },
       })
 
       const card = findByTitle(await SystemBackupsPage(), 'Restoring a tenant')
